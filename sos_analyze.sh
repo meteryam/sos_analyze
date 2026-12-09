@@ -110,25 +110,6 @@ main()
 		  fi
 	  fi;
 
-#	  if [ -d conf ] || [ -d sos_commands ] || [ -e version.txt ] || [ -f hammer-ping ]; then
-#
-#		base_dir=`pwd`
-#
-#	  elif [ -d $last_arg/conf ] || [ -d $last_arg/sos_commands ] || [ -e $last_arg/version.txt ] || [ -e $last_arg/hammer-ping ]; then
-#
-#		base_dir="$last_arg"
-#
-#	  elif [ -d $sos_subdir/conf ] || [ -d $sos_subdir/sos_commands ] || [ -e $sos_subdir/version.txt ] || [ -e $sos_subdir/hammer-ping ]; then
-#
-#		base_dir="$sos_subdir"
-#
-#	  else
-#
-#		echo "This is not a sosreport directory.  Please provide the path to a correct sosreport directory."
-#		exit 1
-#
-#	  fi
-
 
 	  sos_path=$base_dir
 	  final_name=$(echo $base_dir | sed -e 's#/$##g' | grep -o sos.* | awk -F"/" '{print $NF}')
@@ -202,21 +183,21 @@ main()
 
 	CSVLINKS="sos_commands/block/blkid_-c_.dev.null,blkid
 	sos_commands/boot/efibootmgr_-v,efibootmgr
-	sos_commands/candlepin/du_-sh_.var.lib.candlepin,hornetq_disk_space
+	sos_commands/candlepin/du_-sh_.var.lib.candlepin,du_-hs_.var.lib.candlepin,hornetq_disk_space
 	sos_commands/cron/root_crontab,crontab_-l
 	sos_commands/date/date,timestamp
-	sos_commands/filesys/df_-ali_-x_autofs,df_-ali,df_-i
+	sos_commands/filesys/df_-aliT_-x_autofs,df_-ali_-x_autofs,df_-ali,df_-i
 	sos_commands/filesys/df_-al_-x_autofs,df_-al,df_-h
 	sos_commands/foreman/bundle_--local_--gemfile_.usr.share.foreman.Gemfile,bundle_list
 	sos_commands/foreman/foreman-selinux-relabel_-nv,foreman_filecontexts
-	sos_commands/foreman/ls_-lanR_.root.ssl-build,katello_ssl_build_dir
+	sos_commands/foreman/ls_-alZR_.root.ssl-build,ls_-lanR_.root.ssl-build,katello_ssl_build_dir
 	sos_commands/foreman/ls_-lanR_.usr.share.foreman.config.hooks,foreman_hooks_list
 	sos_commands/foreman/passenger-memory-stats,passenger_memory
 	sos_commands/foreman/passenger-status_--show_backtraces,passenger_status_backtraces
 	sos_commands/foreman/passenger-status_--show_pool,passenger_status_pool
 	sos_commands/foreman/passenger-status_--show_requests,passenger_status_requests
 	sos_commands/foreman/ping_-c1_-W1_localhost,ping_localhost
-	sos_commands/foreman/scl_enable_tfm_gem_list,gem_list_scl
+	sos_commands/foreman/gem_list,scl_enable_tfm_gem_list,gem_list_scl
 	sos_commands/kernel/modinfo_ALL_MODULES,modinfo_tpm_tpm_tis_libata_efivars_tcp_cubic_kernel_printk_kgdb_spurious_pstore_dynamic_debug_pcie_aspm_pci_hotplug_pciehp_acpiphp_intel_idle_acpi_pci_slot_processor_thermal_acpi_memhotplug_battery_keyboard_vt_8250_kgdboc_kgdbts_scsi_mod_pcmcia_core_pcmci,modinfo_nfsd_exportfs_auth_rpcgss_usb_storage_ipmi_devintf_ipmi_
 	sos_commands/kernel/uname_-a,uname
 	sos_commands/libraries/ldconfig_-p_-N_-X,ldconfig_-p
@@ -879,6 +860,8 @@ main()
            fi
 
 	   echo "CSVLINKS loop..."
+	   echo
+
 	   for MYENTRY in `echo -e "$CSVLINKS"`; do
 
 		# we're separating each comma-separated line into separate entries
@@ -897,24 +880,33 @@ main()
 		FIRSTENTRY="${MYARRAY[0]}"
 		FIRSTFILE=`basename "${MYARRAY[0]}"`
 		MYDIR=`dirname "${MYARRAY[0]}"`
+		FOUNDFILE='FALSE'
 
-		if [ ! -f "$base_dir/$FIRSTENTRY" ]; then
-		for i in "${MYARRAY[@]}"; do
-			#let count=$count+1
+		if [ ! -e "$base_dir/$FIRSTENTRY" ]; then
+			for i in "${MYARRAY[@]}"; do
+				#let count=$count+1
 
-			MYFILE=`basename $i`
+				MYFILE=`basename $i`
 
-			MATCH=`echo -e "$FINDRESULTS" | egrep "\/$MYFILE$"`
+				MATCH=`echo -e "$FINDRESULTS" | egrep "\/$MYFILE$"`
 
-			if [ -f "$MATCH" ] && [ ! -L "$MATCH" ]; then
-				mkdir -p "$base_dir/$MYDIR"
-				ln -s -r "$MATCH" "$base_dir/$MYDIR/$FIRSTFILE" 2>/dev/null
-				break
-			fi
-		done
+				if [ -f "$MATCH" ] && [ ! -L "$MATCH" ]; then
+					mkdir -p "$base_dir/$MYDIR"
+					ln -s -r "$MATCH" "$base_dir/$MYDIR/$FIRSTFILE" 2>/dev/null
+					FOUNDFILE='TRUE'
+					break
+				fi
+			done
+		else FOUNDFILE='TRUE'
 		fi
 
-	  done
+		if [ -e "$base_dir$MYDIR/$FIRSTFILE" ] && [ "$FOUNDFILE" == FALSE ]; then
+			echo "neither file $FIRSTENTRY nor its substitutions were found. skipping."
+		#elif [ ! -e "$base_dir$MYDIR/" ]; then
+		#	echo "directory "$base_dir$MYDIR/" missing. skipping."
+		fi
+
+	  done | uniq
 
 	# this section extracts the latest two versions of several frequently-queried log files
 	#echo 'decompressing and caching frequently used logs...'
@@ -926,69 +918,6 @@ main()
 	for i in $(find $base_dir/var/log $base_foreman/var/log -type f | sort -u | egrep xz$); do xz -fd $i; done
 
 
-	echo "extracting last thousand lines of logs..."
-
-	if [ "`ls -rt $base_dir/var/log/messages*`" ]; then
-		#for i in `ls -rt $base_dir/var/log/messages* | tail -4 | egrep gz$`; do gunzip -f $i; done
-		#for i in `ls -rt $base_dir/var/log/messages* | tail -4 | egrep xz$`; do xz -fd $i; done
-		cat `ls -rt $base_dir/var/log/messages* | tail -4` | egrep -v "\{|\}" | tail -10000 > $base_dir/sysmgmt/messages
-		if [ "$(egrep mongo $base_dir/installed-rpms)" != ""  ]; then
-			cat `ls -rt $base_dir/var/log/messages* | tail -4` | egrep "\{|\}" | egrep -v 'pulp_database.units_rpm|pulp_database.consumer_unit_profiles|pulp_database.units_package_group|pulp_database.units_erratum' | tail -1000 > $base_dir/sysmgmt/messages.mongo
-		fi
-		#ln -s -r $base_dir/var/log/messages $base_dir/sysmgmt/messages
-	fi
-
-
-
-	if [ "`ls -rt $base_foreman/var/log/foreman/production*`" ]; then 
-		#for i in `ls -rt $base_foreman/var/log/foreman/production* | tail -4 | egrep gz$`; do gunzip -f $i 2>/dev/null; done
-		#for i in `ls -rt $base_foreman/var/log/foreman/production* | tail -4 | egrep xz$`; do xz -fd $i 2>/dev/null; done
-		cat `ls -rt $base_foreman/var/log/foreman/production* | tail -4` | tail -10000 > $base_dir/sysmgmt/production.log; else touch $base_dir/sysmgmt/production.log; 
-		#ln -s -r $base_foreman/var/log/foreman/production.log $base_dir/sysmgmt/production.log
-	fi
-
-	if [ "`ls -rt $base_foreman/var/log/foreman-installer/satellite*`" ]; then 
-		#for i in `ls -rt $base_foreman/var/log/foreman-installer/satellite* | tail -4 | egrep gz$`; do gunzip -f $i 2>/dev/null; done
-		#for i in `ls -rt $base_foreman/var/log/foreman-installer/satellite* | tail -4 | egrep xz$`; do xz -fd $i 2>/dev/null; done
-		cat `ls -rt $base_foreman/var/log/foreman-installer/satellite* | tail -4` | tail -10000 > $base_dir/sysmgmt/satellite.log; else touch $base_dir/sysmgmt/satellite.log; 
-		#ln -s -r $base_foreman/var/log/foreman-installer/satellite.log $base_dir/sysmgmt/satellite.log
-	fi
-
-	if [ "`ls -rt $base_foreman/var/log/foreman-installer/capsule*`" ]; then 
-		#for i in `ls -rt $base_foreman/var/log/foreman-installer/capsule* | tail -4 | egrep gz$`; do gunzip -f $i 2>/dev/null; done
-		#for i in `ls -rt $base_foreman/var/log/foreman-installer/capsule* | tail -4 | egrep xz$`; do xz -fd $i 2>/dev/null; done
-		cat `ls -rt $base_foreman/var/log/foreman-installer/capsule* | tail -4` | tail -10000 > $base_dir/sysmgmt/capsule.log; else touch $base_dir/sysmgmt/capsule.log; 
-		#ln -s -r $base_foreman/var/log/foreman-installer/capsule.log $base_dir/sysmgmt/capsule.log
-	fi
-
-	if [ "`ls -rt $base_foreman/var/log/katello-installer/katello-installer*`" ]; then 
-		#for i in `ls -rt $base_foreman/var/log/katello-installer/katello-installer* | tail -4 | egrep gz$`; do gunzip -f $i 2>/dev/null; done
-		#for i in `ls -rt $base_foreman/var/log/katello-installer/katello-installer* | tail -4 | egrep xz$`; do xz -fd $i 2>/dev/null; done
-		cat `ls -rt $base_foreman/var/log/katello-installer/katello-installer* | tail -4` | tail -10000 > $base_dir/sysmgmt/katello-installer.log; else touch $base_dir/sysmgmt/katello-installer.log; 
-		#ln -s -r $base_foreman/var/log/katello-installer/katello-installer.log $base_dir/sysmgmt/katello-installer.log
-	fi
-
-	if [ "`ls -rt $base_foreman/var/log/foreman-maintain/foreman-maintain*`" ]; then 
-		#for i in `ls -rt $base_foreman/var/log/foreman-maintain/foreman-maintain* | tail -4 | egrep gz$`; do gunzip -f $i 2>/dev/null; done
-		#for i in `ls -rt $base_foreman/var/log/foreman-maintain/foreman-maintain* | tail -4 | egrep xz$`; do xz -fd $i 2>/dev/null; done
-		cat `ls -rt $base_foreman/var/log/foreman-maintain/foreman-maintain* | tail -4` | tail -10000 > $base_dir/sysmgmt/foreman-maintain.log; else touch $base_dir/sysmgmt/foreman-maintain.log; 
-		#ln -s -r $base_foreman/var/log/foreman-maintain/foreman-maintain.log $base_dir/sysmgmt/foreman-maintain.log
-	fi
-
-	if [ -f "$base_dir/sos_commands/logs/journalctl_--no-pager_--catalog_--boot" ] || [ -d "$base_dir/var/log/journal" ]; then
-		cat `journalctl -D $base_dir/var/log/journal 2>/dev/null | tail -10000` $base_dir/sos_commands/logs/journalctl_--no-pager_--catalog_--boot | egrep "^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" | sort -h | uniq | tail -10000 > $base_dir/sysmgmt/journal.log
-		#touch $base_dir/sysmgmt/journal.log
-	else
-		touch $base_dir/sysmgmt/journal.log
-	fi
-
-	touch "$base_dir/sysmgmt/services.txt"
-	if [ -f "$base_dir/sos_commands/systemd/systemctl_status_--all" ]; then
-		cat $base_dir/sos_commands/systemd/systemctl_status_--all | sed -n '/service -/,/timer -/p' | sed -n '/service -/,/target -/p' | sed -n '/service -/,/swap -/p' | sed -n '/service -/,/socket -/p' | sed -n '/service -/,/slice -/p' | sed s'/\●/\*/'g | egrep 'ntpd.service -|chronyd.service -|systemd-timedatectl.service -|cockpit.service -|goferd.service -|elasticsearch.service -|named.service -|dhcpd.service -|osbuild.service -|postgres*.service -|httpd.service -|light*.service -|puppet*.service -|redis.service -|squid.service -|foreman*.service -|tomcat.service -|virt-who.service -|qpidd.service -|qdrouterd.service -|mongod*.service -|celery.service -|pulp*.service -|dynflow*.service -|mosquitto.service -|yggdrasild.service -|tftp.service -|clad.service -|insights-client.service -' -A 20 | egrep -v 'displaying |\|-' &> $base_dir/sysmgmt/services.txt
-	fi
-
-
-	tail -10000 $base_dir/var/log/httpd/foreman-ssl_access_ssl.log 2>/dev/null > $base_dir/sysmgmt/foreman-ssl_access_ssl.log
 
 	echo
 	echo 'created soft links for compatibility' > $base_dir/sysmgmt/links.txt
@@ -1046,7 +975,11 @@ memory_usage_gb=$(echo "scale=2;$memory_usage/1024/1024" | bc)
 SATELLITE_INSTALLED='FALSE'
 EARLY_SATELLITE='FALSE'
 CAPSULE_SERVER='FALSE'
+SATELLITE_CONTAINERIZED='FALSE'
 SPACEWALK_INSTALLED='FALSE'
+
+if [ ! -e $base_dir/installed-rpms ] && [ -e $base_dir/sos_commands/rpm/package-data ] ; then awk '{print $1, "\011", $2, $3, $4, $5, $6}' $base_dir/sos_commands/rpm/package-data > $base_dir/installed-rpms; fi
+
 
 # these checks will be used later on to include or exclude certain sections, as appropriate
 
@@ -1057,8 +990,20 @@ if [ "$(egrep answer_file $base_dir/etc/foreman-installer/scenarios.d/last_scena
 		CAPSULE_SERVER='TRUE'
 	fi
 fi
-if [ "$(egrep answer_file $base_dir/etc/foreman-installer/scenarios.d/last_scenario.yaml 2>/dev/null | egrep -i satellite-answers.yaml)" ] || [ "$(egrep '^passenger|^puma|^candlepin|^satellite-6|^host0-6' $base_dir/installed-rpms 2>/dev/null)" ] || [ `egrep "$HOSTNAME$" $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml 2>/dev/null | egrep servername | head -1` ] || [ -e $base_dir/sos_commands/foreman/smart_proxies ] ]; then
+if [ "$(egrep answer_file $base_dir/etc/foreman-installer/scenarios.d/last_scenario.yaml 2>/dev/null | egrep -i satellite-answers.yaml)" ] || [ "$(egrep '^passenger|^puma|^candlepin|^satellite-6|^host0-6' $base_dir/installed-rpms 2>/dev/null)" ] || [ `egrep "$HOSTNAME$" $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml 2>/dev/null | egrep servername | head -1` ] || [ -e $base_dir/sos_commands/foreman/smart_proxies ]; then
 	SATELLITE_INSTALLED='TRUE'
+fi
+if [ "$(egrep '^satellitectl' $base_dir/installed-rpms 2>/dev/null)" ]; then
+	SATELLITE_CONTAINERIZED='TRUE'
+
+	if [ "$(egrep '^capsule.slice' $base_dir/sos_commands/systemd/systemctl_list-unit-files 2>/dev/null)" ]; then
+		CAPSULE_SERVER='TRUE'
+	fi
+
+	if [ "$(find $base_dir/sos_commands/podman/images/ 2>/dev/null | egrep -i 'satellite.foreman|satellite.candlepin')" ]; then
+		SATELLITE_INSTALLED='TRUE'
+	fi
+
 fi
 if [ "$(egrep '^foreman-1.6|^foreman-1.7|^foreman-proxy-1.6|^foreman-proxy-1.7' $base_dir/installed-rpms)" ]; then EARLY_SATELLITE='TRUE'; fi
 if [ "$(egrep '^spacewalk-backend-server|^cobblerd|^rhn-search|^jabberd|^taskomatic|^satellite-branding' $base_dir/installed-rpms)" ]; then SPACEWALK_INSTALLED='TRUE'; fi
@@ -1094,6 +1039,10 @@ fi
 log "// is this a Satellite server?"
 log "---"
 
+#echo SATELLITE_INSTALLED: $SATELLITE_INSTALLED
+#echo CAPSULE_SERVER: $CAPSULE_SERVER
+#echo SATELLITE_CONTAINERIZED: $SATELLITE_CONTAINERIZED
+
 if [ -e "$base_dir/etc/foreman-installer/scenarios.d/last_scenario.yaml" ] && [ "$(egrep answer_file $base_dir/etc/foreman-installer/scenarios.d/last_scenario.yaml 2>/dev/null | egrep -i satellite-answers.yaml)" ]; then
 	log "Note:  Based on what's in this sosreport, this may be a Satellite 6 server."
 elif [ -e "$base_dir/etc/foreman-installer/scenarios.d/last_scenario.yaml" ] && [ "$(egrep answer_file $base_dir/etc/foreman-installer/scenarios.d/last_scenario.yaml | egrep -i capsule-answers.yaml)" ]; then
@@ -1104,6 +1053,8 @@ elif [ "$(cat $base_dir/installed-rpms 2>/dev/null)" != '' ] && [ ! "$(egrep '^s
 	log "Note:  Based on what's in this sosreport, this may be a Satellite 6 capsule server"
 elif [ "$(cat $base_dir/installed-rpms 2>/dev/null)" != '' ] && [ "$(egrep '^foreman-1.6|^foreman-1.7' $base_dir/installed-rpms)" ]; then
 	log "Note:  Based on what's in this sosreport, this may be a Satellite 6.1 server"
+elif [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
+	log "Note:  Based on what's in this sosreport, this may be a Satellite 6.20 server or newer."
 elif [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$CAPSULE_SERVER" == "FALSE" ]; then
 
 	if [ "$EARLY_SATELLITE" == "TRUE" ]; then
@@ -1123,7 +1074,7 @@ elif [ "$SATELLITE_INSTALLED" == "FALSE" ] && [ "$CAPSULE_SERVER" == "TRUE" ]; t
 
 elif [ "$CAPSULE_SERVER" == "TRUE" ] && [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
 	log "Note:  Based on what's in this sosreport, this server may have a mixture of Satellite and capsule files."
-elif [ "$SPACEWALK_INSTALLED" == "FALSE" ] && [ "$SATELLITE_INSTALLED" == "FALSE" ] && [ "$CAPSULE_SERVER" == "FALSE" ]; then
+elif [ "$SPACEWALK_INSTALLED" == "FALSE" ] && [ "$SATELLITE_INSTALLED" == "FALSE" ] && [ "$CAPSULE_SERVER" == "FALSE" ] && [ "$SATELLITE_CONTAINERIZED" == "FALSE" ]; then
 	log "Note:  Based on what's in this sosreport, this server may not be a Satellite server or capsule server."
 else
 	log "Not enough information found to answer this question."
@@ -1147,10 +1098,16 @@ log
 
 log "// environment for case summary"
 log "---"
+log "Hostname:"
+log
+log_cmd "cat $base_dir/sos_commands/host/hostnamectl_status | GREP_COLORS='ms=01;33' egrep --color=always 'hostname'"
+log_cmd "jq '. | \"hostname: \" + .\"network.hostname\",\"FQDN: \" + .\"network.fqdn\"' $base_dir/var/lib/rhsm/facts/facts.json 2>/dev/null | GREP_COLORS='ms=01;33' egrep --color=always 'FQDN'"
+log
+
 log "ENVIRONMENT:"
 log
 if [ -f "$base_dir/installed-rpms" ]; then
-	log_cmd "egrep '^satellite-6|^host0-6|^satellite-capsule-6|^spacewalk-backend-server|rhui|rhua|clientrpmtest' $base_dir/installed-rpms | awk '{print \$1}' | egrep -v 'tfm-rubygem' | sed s'/host0/satellite/'g"
+	log_cmd "egrep '^satellite-6|^satellitectl|^host0-6|^satellite-capsule-6|^spacewalk-backend-server|rhui|rhua|clientrpmtest' $base_dir/installed-rpms | awk '{print \$1}' | egrep -v 'tfm-rubygem' | sed s'/host0/satellite/'g"
 else
 	log_cmd "cat $base_dir/etc/redhat-release"
 fi
@@ -1299,6 +1256,13 @@ if [ -f "`find $base_dir/etc/foreman-proxy -type f | egrep -v key | egrep -i '\.
 	log
 	log
 fi
+
+log
+log "from /etc/foreman-installer/scenarios.d/\{satellite-answers.yaml,capsule-answers.yaml\}:"
+log "---"
+log_cmd "egrep -A 3 server_cert: $base_dir/etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml}"
+log "---"
+log 
 
 if [ "$HOSTS_ENTRY" ]; then
 	log
@@ -1515,17 +1479,17 @@ log_cmd "xsos --mem $base_dir 2>/dev/null"
 log "---"
 log
 
-log "// number of CPUs"
-log "egrep -hc processor /proc/cpuinfo"
-log "---"
-log_cmd "if [ -f $base_dir/sos_commands/processor/lscpu ]; then egrep '^CPU\(s\):' $base_dir/sos_commands/processor/lscpu; elif [ -f $base_dir/proc/cpuinfo ]; then egrep -hc processor $base_dir/proc/cpuinfo; elif [ -f $base_dir/procs ]; then cat $base_dir/procs; fi"
-log "---"
-log
-
 log "// Processes running for a while (TOP 5 per time)"
 log "cat $base_dir/ps | sort -nr -k10 | head -n5"
 log "---"
 log_cmd "cat $base_dir/ps | sort -nr -k10 | head -n5"
+log "---"
+log
+
+log "// number of CPUs"
+log "egrep -hc processor /proc/cpuinfo"
+log "---"
+log_cmd "if [ -f $base_dir/sos_commands/processor/lscpu ]; then egrep '^CPU\(s\):' $base_dir/sos_commands/processor/lscpu; elif [ -f $base_dir/proc/cpuinfo ]; then egrep -hc processor $base_dir/proc/cpuinfo; elif [ -f $base_dir/procs ]; then cat $base_dir/procs; fi"
 log "---"
 log
 
@@ -1614,11 +1578,19 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 fi
 
 log "// Analyzing '/var/log/sa/sa' files and checking for values with low time"
-log "for b in \$(ls \$base_dir/var/log/sa/sa[0-9]*); do echo - \$b;sar -f \$b | grep -E '(CPU|all)' | grep -E '( [0-9].[0-9]2\$)'; done"
+log "for b in \$(ls \$base_dir/var/log/sa/sar[0-9]*); do echo - \$b;sar -f \$b | grep -E '(CPU|all)' | grep -E '( [0-9].[0-9]2\$)'; done"
 log "---"
-log_cmd "for b in \$(ls \$base_dir/var/log/sa/sa[0-9]*); do echo - \$b;sar -f \$b | grep -E '(CPU|all)' | grep -E '( [0-9].[0-9]2\$)'; done"
+log_cmd "for b in \$(ls \$base_dir/var/log/sa/sar[0-9]*); do echo - \$b;sar -f \$b | grep -E '(CPU|all)' | grep -E '( [0-9].[0-9]2\$)'; done"
 log "---"
 log
+
+if [ -e "$base_dir/var/log/sar/" ]; then
+	# CPU usage
+	for i in $(find $base_dir/var/log/sar/ -type f | egrep sar | egrep -v xml$); do sed -n '/proc/q;p' $i | egrep "^Linux|^Average:" | egrep "^Linux|CPU|all"; echo; done | uniq &> sar_CPU.txt
+
+	# memory usage
+	for i in $(find $base_dir/var/log/sar/ -type f | egrep sar | egrep -v xml$); do egrep ^Linux $i; sed -n '/pgpgin/,/tps/{p;/tps/q}' $i | egrep -v tps | egrep 'pgpgin|^Average:|^$'; done | uniq &> sar_memory.txt
+fi
 
 if [ -f "$base_dir/etc/sysconfig/dynflowd" ]; then
 
@@ -1712,7 +1684,15 @@ log_cmd "awk '{ if (\$2!=0) print \$0 }' $base_dir/df | egrep --color=always \"^
 log "---"
 log
 
-log "Note:  Putting pulp, postgres or mongodb storage on nfs mounts can degrade the Satellite server's performance, so look for that."
+log "// nfs settings in /etc/fstab"
+log "awk '{ if (\$2!=0) print \$0 }' /df"
+log "---"
+log_cmd "awk '{ if (\$2!=0) print \$0 }' $base_dir/df | egrep --color=always \"^|nfs\" | GREP_COLORS='ms=01;33' egrep --color=always \"^|system_u:object_r:pulpcore_var_lib_t:s0\""
+log "---"
+log
+
+log "Note:  Putting pulp, postgres or mongodb storage on nfs mounts can degrade the Satellite server's performance, unless high-bandwidth, low-latency storage is used."
+log "Note:  For nfs mounts for pulp and/or postgres, the following mount properties are recommended:  rw,hard,context=\"system_u:object_r:pulpcore_var_lib_t:s0\""
 log
 
 log "Note:  In Satellite 6.10 /var/cache/pulp was moved to /var/lib/pulp/tmp, /var/lib/pulp/content was removed, and /var/lib/pulp/published/yum/master/yum_distributor was replaced by obscured filenames in /var/lib/pulp/media/artifact/."
@@ -1776,9 +1756,9 @@ if [ -d $base_dir/sos_commands/stratis ]; then
 	log
 
 	log "// stratis messages errors"
-	log "egrep -i stratis /sysmgmt/messages"
+	log "egrep -i stratis /var/log/messages"
 	log "---"
-	log_cmd "egrep -i $base_dir/sysmgmt/messages | tail -50"
+	log_cmd "egrep -i $base_dir/var/log/messages | tail -50"
 	log "---"
 	log
 
@@ -1809,12 +1789,6 @@ log "---"
 log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 log
 if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-#	log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-#	SERVICE_NAME='chronyd'
-#	log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-#	SERVICE_NAME='systemd-timedatectl'
-#	log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-#	log
 
 	SERVICE_NAME='ntpd'
 	log "// $SERVICE_NAME service status"
@@ -1871,11 +1845,11 @@ fi
 
 log "// ntp errors"
 #log "egrep 'ntpd|chrony|sntp|timesync' /var/log/messages* | egrep -v 'source|starting|Frequency|HTTP\/1.1|pulp_database.units_rpm|mongod\.'"
-log "egrep 'ntpd|chrony|sntp|timesync' /sysmgmt/messages | egrep -v 'various junk terms'"
+log "egrep 'ntpd|chrony|sntp|timesync' /var/log/messages | egrep -v 'various junk terms'"
 log "egrep -i 'skew|RES equals failed' /var/log/* | egrep -v anaconda"
 log "---"
 #log_cmd "egrep 'ntpd|chrony|sntp|timesync' $base_dir/var/log/messages* | egrep -v 'source|starting|Frequency|HTTP\/1.1|pulp_database.units_rpm|mongod\.' | egrep '^|offline|mongod'"
-log_cmd "egrep 'ntpd|chrony|sntp|timesync' $base_dir/sysmgmt/messages | egrep -v 'source|starting|Frequency|HTTP\/1.1|pulp_database.units_rpm|mongod\.|setroubleshoot|Started /usr/bin/rpm|systemd-timesyncd|Started \/bin\/rpm' | GREP_COLORS='ms=01;33' egrep --color=always '^|online' | egrep --color=always '^|offline'"
+log_cmd "egrep 'ntpd|chrony|sntp|timesync' $base_dir/var/log/messages | egrep -v 'source|starting|Frequency|HTTP\/1.1|pulp_database.units_rpm|mongod\.|setroubleshoot|Started /usr/bin/rpm|systemd-timesyncd|Started \/bin\/rpm|pulpcore|iop-core-host-inventory' | GREP_COLORS='ms=01;33' egrep --color=always '^|online' | egrep --color=always '^|offline'"
 log
 log_cmd "egrep -i 'skew|RES equals failed' $base_dir/var/log/* | egrep -v 'BEGIN CERTIFICATE|^Binary|anaconda' | egrep -v 'HTTP\/1.1|mongod'"
 log "---"
@@ -2155,12 +2129,12 @@ log "===========================================================================
 #SE_DENIALS=`cat $base_dir/var/log/audit/* | sort -u | egrep '^type=(AVC|SELINUX)' | while read line; do time=\`echo $line | sed 's/.*audit(\([0-9]*\).*/\1/'\`; echo \`date -d @$time +'%Y-%m-%d.%H:%M'\` $line; done | awk '{$2=""; $3=""; $4=""; print $0}' | tail -1000`
 #log_cmd "echo -E \"$SE_DENIALS\" | egrep \"`date +'%Y' --date='-2 months'`|`date +'%Y'`\" | tail -30 | egrep denied | egrep --color=always '^|permissive=0|sidekiq|unix_stream_socket|connectto' | GREP_COLORS='ms=01;33' egrep --color=always '^|permissive=1'"
 #log
-log_cmd "egrep -hi '^type=(AVC|SELINUX)|avc:  denied' $base_dir/var/log/audit/* $base_dir/var/log/messages* $base_dir/sysmgmt/journal.log | sed s'/#012/\n/'g | egrep -i denied | sort -h | sort -u | tail -30 | egrep --color=always '^|permissive=0|sidekiq|unix_stream_socket|connectto' | GREP_COLORS='ms=01;33' egrep --color=always '^|permissive=1'"
+log_cmd "egrep -hi '^type=(AVC|SELINUX)|avc:  denied' $base_dir/var/log/audit/* $base_dir/var/log/messages* $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot | sed s'/#012/\n/'g | egrep -i denied | sort -h | sort -u | tail -30 | egrep --color=always '^|permissive=0|sidekiq|unix_stream_socket|connectto' | GREP_COLORS='ms=01;33' egrep --color=always '^|permissive=1'"
 log "---"
 log
 log "from /var/log/messages and the journal:"
 log "======================================="
-log_cmd "egrep -hi 'SELinux is preventing|Plugin restorecon' $base_dir/var/log/messages* $base_dir/sysmgmt/journal.log | egrep -v 'units_rpm|HTTP\/1.1|aide:|Started /usr/bin/rpm|SETroubleshoot daemon|setroubleshootd.service|SetroubleshootPrivileged|node=' | sort -t ' ' -k1,1 -k2,2 | sort -u | tail -30 | egrep --color=always '^|permissive=0|sidekiq|unix_stream_socket|connectto' | sed s'/#012/\n/'g | GREP_COLORS='ms=01;33' egrep --color=always '^|permissive=1'"
+log_cmd "egrep -hi 'SELinux is preventing|Plugin restorecon' $base_dir/var/log/messages* $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot | egrep -v 'units_rpm|HTTP\/1.1|aide:|Started /usr/bin/rpm|SETroubleshoot daemon|setroubleshootd.service|SetroubleshootPrivileged|node=' | sort -t ' ' -k1,1 -k2,2 | sort -u | tail -30 | egrep --color=always '^|permissive=0|sidekiq|unix_stream_socket|connectto' | sed s'/#012/\n/'g | GREP_COLORS='ms=01;33' egrep --color=always '^|permissive=1'"
 log "---"
 log
 
@@ -2187,7 +2161,7 @@ log_cmd "cat $base_dir/sos_commands/crypto/fips-mode-setup_--check"
 log
 log_cmd "echo fips_enabled flag:  \"`cat $base_dir/proc/sys/crypto/fips_enabled`\" | egrep --color=always '^|fips_enabled flag: 1'"
 log
-log_cmd "egrep fips_enabled $base_dir/sysmgmt/{satellite.log,capsule.log,katello-installer.log} -h | egrep resolved | egrep --color=always '^|true'"
+log_cmd "egrep fips_enabled $base_foreman/var/log/foreman-installer/{satellite*,capsule*} $base_dir/var/log/katello-installer/katello-installer* -h | egrep resolved | egrep --color=always '^|true'"
 log "---"
 log
 
@@ -2228,7 +2202,7 @@ log
 log "The fapolicyd software framework controls the execution of applications based on a user-defined policy. This is one of the most efficient ways to prevent untrusted and possibly malicious applications on the system.  As of Satellite 6.12, this is an unsupported hardening mechanism for a Satellite server."
 log
 
-if [ ! "`egrep 'fapolicyd.service' -r $base_dir/sos_commands/systemd`" ] && [ ! "`egrep -i fapolicyd $base_dir/installed-rpms $base_dir/sysmgmt/journalctl.log $base_dir/sysmgmt/messages 2>/dev/null | egrep -v 'units_rpm|\.rpm'`" ]; then
+if [ ! "`egrep 'fapolicyd.service' -r $base_dir/sos_commands/systemd`" ] && [ ! "`egrep -i fapolicyd $base_dir/installed-rpms $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot $base_dir/var/log/messages 2>/dev/null | egrep -v 'units_rpm|\.rpm'`" ]; then
 
 	log "fapolicyd not found"
 	log
@@ -2241,7 +2215,7 @@ else
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	fi
 
 	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
@@ -2293,7 +2267,7 @@ log "---"
 log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 log
 if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-	log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+	log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 else
 	log
 	log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -2338,7 +2312,7 @@ log
 log "Cockpit is a web-based server administration tool sponsored by Red Hat.  It was included in Fedora 21 by default, and later in RHEL 8 (although it can be installed in RHEL 7).  Cockpit listens on port 9090 by default, and therefore it conflicts with the foreman-proxy service.  Cockpit can be reconfigured to use another port (eg 10090) to prevent this conflict."
 log
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep 'cockpit'`" ] || [ ! "`egrep -i cockpit $base_dir/installed-rpms $base_dir/sysmgmt/journalctl.log $base_dir/sysmgmt/messages 2>/dev/null | egrep -v 'units_rpm|\.rpm'`" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep 'cockpit'`" ] || [ ! "`egrep -i cockpit $base_dir/installed-rpms $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot $base_dir/var/log/messages 2>/dev/null | egrep -v 'units_rpm|\.rpm'`" ]; then
 
 	log "cockpit not found"
 	log
@@ -2362,17 +2336,17 @@ else
 	log "---"
 
 	log "// log errors for cockpit-ws"
-	if [ -f "$base_dir/sysmgmt/journal.log" ]; then
+	if [ -f "$base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot" ]; then
 		log "from journalctl_--no-pager_--catalog_--boot and messages"
 		log "---"
-		log_cmd "grep 'cockpit-ws' $base_dir/sysmgmt/journal.log | egrep -v 'units_rpm command|units_package_group|pulp_streamer|nectar.download' | tail -30 | cut -c -10240"
+		log_cmd "grep 'cockpit-ws' $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot | egrep -v 'units_rpm command|units_package_group|pulp_streamer|nectar.download' | tail -30 | cut -c -10240"
 	elif [ -f "$base_dir/var/log/messages" ]; then
 		log "from /var/log/messages"
 		log "---"
-		log_cmd "grep 'cockpit-ws' $base_dir/sysmgmt/messages | grep -v 'units_rpm command' | tail -30 | cut -c 10240"
+		log_cmd "grep 'cockpit-ws' $base_dir/var/log/messages | grep -v 'units_rpm command' | tail -30 | cut -c 10240"
 	else
 		log "---"
-		log "neither /sysmgmt/journal.log nor /var/log/messages found"
+		log "neither sos_commands/logs/journalctl_--no-pager_--catalog_--boot nor /var/log/messages found"
 	fi
 	log "---"
 	log
@@ -2393,10 +2367,10 @@ if [ -e $base_dir/sos_commands/subscription_manager/subscription-manager_identit
 	log "---"
 	log_cmd "cat $base_dir/sos_commands/subscription_manager/subscription-manager_identity | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME'"
 	log "---"
-elif [ -e $base_dir/sysmgmt/messages ]; then
-	log "egrep identity /sysmgmt/messages | tail"
+elif [ -e $base_dir/var/log/messages ]; then
+	log "egrep identity /var/log/messages | tail"
 	log "---"
-	log_cmd "egrep identity $base_dir/sysmgmt/messages | tail"
+	log_cmd "egrep identity $base_dir/var/log/messages | tail"
 	log "---"
 else
 	log "---"
@@ -2807,58 +2781,9 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	log "lines from /var/log/foreman-maintain/foreman-maintain.log\* and /var/log/foreman-installer/{satellite\*,capsule\*}"
 	log "---"
 	#log_cmd "echo -e \"$(egrep -hir '\-\-target-version|Exit with status|upgrade|update' $base_dir/var/log/foreman-maintain/foreman-maintain.log* $base_dir/var/log/foreman-installer/{satellite*,capsule*})\n\" | egrep -v '\{|\}' | sed s'/I\, \[//'g | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep . | egrep -v 'Actions::Katello::|Dynflow::' | sort -h | egrep upgrade -A 1 | tail -50"
-	log_cmd "egrep -hvr '\{|\}|Actions::Katello::|Dynflow::' $base_dir/var/log/foreman-maintain/foreman-maintain.log* $base_dir/var/log/foreman-installer/{satellite*,capsule*} | egrep -i '\-\-target-version|Exit with status' | sed s'/I\, \[//'g | sort | egrep 'upgrade|update|with status code' | egrep 'with arguments' -A 1"
+	log_cmd "egrep -hvr '\{|\}|Actions::Katello::|Dynflow::' $base_dir/var/log/foreman-maintain/foreman-maintain.log* $base_dir/var/log/foreman-installer/{satellite*,capsule*} | egrep -i 'Running foreman-maintain command with arguments|Exit with status' | sed s'/I\, \[//'g | egrep -vi 'Execution step' | sort | egrep 'upgrade|update|with status code' | egrep 'with arguments' -A 1"
 	log "---"
 	log
-
-	log "// All the flags used with satellite-installer"
-
-	if [ "$sos_version" == "old" ];then
-		cmd="egrep 'Running installer with args|Exit with status' $base_dir/sos_commands/foreman/foreman-debug/var/log/foreman-installer/satellite.* | sort -rk3 | cut -d: -f2-"
-	else
-		cmd="egrep 'Running installer with args|Exit with status' $base_dir/var/log/foreman-installer/satellite.* | sort -rk3 | cut -d: -f2- | sort -h"
-	fi
-	log "$cmd"
-	log "---"
-	log_cmd "$cmd"
-	log "---"
-	log
-
-	log "// Upgrade Completed? (6.4 or greater)"
-
-	if [ "$sos_version" == "old" ];then
-		#cmd="grep \"Upgrade completed\" $base_dir/sos_commands/foreman/foreman-debug/var/log/foreman-installer/satellite.log | wc -l"
-		cmd="egrep 'Upgrade completed' $base_dir/sos_commands/foreman/foreman-debug/var/log/foreman-installer/satellite.log -c"
-	else
-		#cmd="grep \"Upgrade completed\" $base_dir/var/log/foreman-installer/satellite.log | wc -l"
-		cmd="egrep 'Upgrade completed' $base_dir/var/log/foreman-installer/satellite.log -c"
-	fi
-	log "$cmd"
-	log "---"
-	log_cmd "$cmd"
-	log "---"
-	log
-
-	log "// recent exit codes from satellite-installer"
-	log "grepping satellite and capsule files in foreman-installer directory for upgrade statuses"
-	log "---"
-
-	export GREP_COLORS='ms=01;33'
-	#cmd_output_timestamps=$(egrep -ir -h "Exit with status code|command with arguments|with args|Upgrade completed|target-version|capsule-certs-generate|Prepare content|additional free space|migration statistics|" $base_dir/sysmgmt/{capsule.log,foreman-maintain.log,production.log,satellite.log} 2>/dev/null | egrep '\-' | sed s'/\[  INFO //'g | sed s'/\[ INFO //'g | sed s'/\[DEBUG //'g | sed s'/^., \[//'g | sort -n | tail -60)
-
-	cmd_output_timestamps=$(egrep -ir -h "Exit with status code|command with arguments|with args|Upgrade completed|target-version|capsule-certs-generate|upgrade run|update run" $base_dir/sysmgmt/{capsule.log,foreman-maintain.log,production.log,satellite.log} 2>/dev/null | egrep "\-" | sed s'/\[  INFO //'g | sed s'/\[ INFO //'g | sed s'/\[DEBUG //'g | sed s'/^., \[//'g | sed s'/T0/ 0/'g | sed s'/T1/ 1/'g | sed s'/T2/ 2/'g | sort -n | egrep -v service | tail -100)
-	log "$cmd_output_timestamps"
-	log
-
-	cmd_output_migration_stats=$(egrep -hi 'Migration Summary|^Migrated|^Estimated migration time|^You will need|additional free space' $base_dir/sysmgmt/foreman-maintain.log 2>/dev/null | egrep 'Migration Summary' -A 10 | tail -14 | sed -n '/Migration Summary/,/^$/p')
-	log "$cmd_output_migration_stats"
-
-	export GREP_COLORS='ms=01;31'
-	log "---"
-	log
-
-	#log "Note:  Exit codes of 0 indicate success, and exit codes of 2 indicate success accompanied by changes to Satellite."
-	#log
 
 	log "Exit code 0: The run succeeded with no changes or failures; the system was already in the desired state."
 	log "Exit code 2: The run succeeded, and some resources were changed."
@@ -2867,13 +2792,14 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	log "Exit code 4: The run succeeded, and some resources failed."
 	log "Exit code 6: The run succeeded, and included both changes and failures."
 	log
+	log
 
 	#if [ -f "$base_foreman/var/log/foreman-installer/satellite.log" ]; then
 	log "// Number of ERROR lines in foreman-installer/satellite.log"
-	log "egrep -hc '^\[ERROR' /sysmgmt/{satellite.log,capsule.log,katello-installer.log}"
+	log "egrep -hc '^\[ERROR' /var/log/foreman-installer/{satellite*,capsule* and /var/log/katello-installer/katello-installer*"
 	#log "---"
 	#log_cmd "if [ -f $base_foreman/var/log/foreman-installer/satellite.log ]; then grep '^\[ERROR' $base_foreman/var/log/foreman-installer/satellite.log 2>/dev/null | wc -l; fi"
-	log_cmd "egrep -hc '^\[ERROR' $base_dir/sysmgmt/{satellite.log,capsule.log,katello-installer.log}"
+	log_cmd "egrep -hc '^\[ERROR' $base_foreman/var/log/foreman-installer/{satellite*,capsule*} $base_dir/var/log/katello-installer/katello-installer*"
 	log "---"
 	log
 	#fi
@@ -2882,7 +2808,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	log "egrep -v \"\/opt|\]$|\.rb\:\" /var/log/foreman-installer/{satellite.log,capsule.log} | tail -20"
 	log "---"
 	export GREP_COLORS='ms=01;33'
-	log_cmd "egrep -v \"\/opt|\]$|\.rb\:\" $base_dir/sysmgmt/{satellite.log,capsule.log} 2>&1 -h | sort -h | tail -20 | egrep --color=always '^|Exit with status code|Complete'"
+	log_cmd "egrep -v \"\/opt|\]$|\.rb\:\" $base_dirvar/log/foreman-installer/{satellite*,capsule*} 2>&1 -h | sort -h | tail -20 | egrep --color=always '^|Exit with status code|Complete'"
 	export GREP_COLORS='ms=01;31'
 	log "---"
 	log
@@ -2895,9 +2821,9 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	log
 
 	log "// check for removals of the satellite-6 package"
-	log "egrep satellite-6 /var/log/{yum.log,messages*} /sysmgmt/messages 2>/dev/null | egrep -i 'remove|delete'"
+	log "egrep satellite-6 /var/log/{yum.log,messages*} /var/log/messages 2>/dev/null | egrep -i 'remove|delete'"
 	log "---"
-	log_cmd "egrep satellite-6 $base_dir/var/log/{yum.log,messages*} $base_dir/sysmgmt/messages 2>/dev/null | egrep -v 'Invoked with' | egrep -i 'remove|delete'"
+	log_cmd "egrep satellite-6 $base_dir/var/log/{yum.log,messages*} $base_dir/var/log/messages 2>/dev/null | egrep -v 'Invoked with' | egrep -i 'remove|delete'"
 	log "---"
 	log
 
@@ -3002,6 +2928,7 @@ log
 
 if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 
+	if [ "$SATELLITE_CONTAINERIZED" == "FALSE" ]; then
 	log_cmd "echo ================================================ | grep --color=always \="
 	log
 	log "Satellite 6 Components"
@@ -3018,20 +2945,29 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 	log_cmd "echo '  |           |          |           |         |      |' | egrep --color=always '^|.'"
 	log_cmd "echo '  \-pulp -----/----------/-----------/---------/------/' | egrep --color=always '^|.'"
 	log_cmd "echo '  |' | egrep --color=always '^|.'"
-	log_cmd "echo '  \-smart_proxy_dynflow_core' | egrep --color=always '^|.'"
-	log "  |"
-	log "  \-puma/[passenger]"
-	log "        |"
-	log_cmd "echo '        \-[puppet3]   postgreSQL                   tomcat' | egrep --color=always '^|puppet3|postgreSQL'"
-	log "        |                |   |                       |"
-	log "        \-foreman -------/   \---------candlepin-----/"
-	log "            |"
-	log "            \-katello, dynflow, virt-who, subscription watch"
+	log_cmd "echo '  \-[smart_proxy_dynflow_core]' | egrep --color=always '^|.'"
+	          log "  |"
+	          log "  \-puma/[passenger]"
+	          log "        |"
+	if [ "$(egrep -i mongo $base_dir/installed-rpms 2>/dev/null)" ]; then
+	log_cmd "echo '        \-[puppet]   postgreSQL   mongodb                   tomcat' | egrep --color=always '^|puppet|postgreSQL|mongodb'"
+	          log "        |              |             |                         |"
+           	  log "        \-foreman ----/              \---------candlepin-------/"
+	          log "            |"
+	          log "            \-katello, dynflow, virt-who, subscription watch"
+	else
+	log_cmd "echo '        |            postgreSQL                      tomcat' | egrep --color=always '^|puppet|postgreSQL|mongodb'"
+	          log "        |             |      |                         |"
+	          log "        \-foreman ----/      \---------candlepin-------/"
+	          log "            |"
+	          log "            \-katello, dynflow, virt-who, subscription watch"
+	fi
 	log
-	log_cmd "echo 'puppet4+/[puppetserver]' | egrep --color=always '^|.'"
+	log_cmd "echo '[puppetserver]/[openvox]' | egrep --color=always '^|.'"
 	log
 	log
 	export GREP_COLORS='ms=01;31'
+	fi
 
 elif [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
@@ -3079,14 +3015,35 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 	fi
 	fi
 
+	log "// condensed satellite service status"
+
+	if [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
+		log "using jq to extract basic component service info"
+		log "---"
+		CONTAINER_STATUS="$(for i in $(egrep ImageName $base_dir/sos_commands/podman/containers/* | sort -k 3 | awk -F":" '{print $1}'); do jq '.[] | .Name, .State.Status, .State.Running, .State.StartedAt' $i; echo; done | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting|false')"
+		log "$CONTAINER_STATUS"
+		log "---"
+		log
+	fi
+
 	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
-		log "// condensed satellite service status"
 		log "grepping files foreman-maintain_service_status and systemctl_status_--all"
 		log "---"
-		log "egrep '\.service -|Loaded:|Active:' /sos_commands/systemd/systemctl_status_--all | egrep '\.service -' -A 2 | egrep -A 2 '\* httpd.service|\* pulp|\* qdrouterd|\* qpidd|\* mosquitto|\* squid|\* redis|\* virt-who|\* smart|\* puppet|\* postgres|\* rh-postgres|\* tomcat|\* foreman|\* gofer|\* mongo|\* dynflow|\* osbuild-|\* elasticsearch|\* oracle'"
+		#log "egrep '\.service -|Loaded:|Active:' /sos_commands/systemd/systemctl_status_--all | egrep '\.service -' -A 2 | egrep -A 2 '\* httpd.service|\* pulp|\* qdrouterd|\* qpidd|\* mosquitto|\* squid|\* redis|\* virt-who|\* smart|\* puppet|\* postgres|\* rh-postgres|\* tomcat|\* foreman|\* gofer|\* mongo|\* dynflow|\* osbuild-|\* elasticsearch|\* oracle'"
+		#log
+		#log_cmd "egrep '\.service -|\.target -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 5 -B 1 | egrep '\.service -|\.target -|Loaded:|Active:|^$' | uniq | egrep -A 2 ' httpd.service -| pulp| qdrouterd.service -| qpidd.service -| mosquitto.service -| squid.service -| redis.service -| virt-who.service -| puppet| postgres| tomcat.service -| foreman| gofer.service -|mongo| dynflow| osbuild| elasticsearch.service -| oracle' | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'"
+		log "grepping systemctl_status_--all for satellite-related services"
 		log
-#		log_cmd "egrep '\.service -|Loaded:|Active:|^$' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep '\.service -' -A 2 | egrep -A 2 '\* httpd.service|\* pulp|\* qdrouterd|\* qpidd|\* mosquitto|\* squid|\* redis|\* virt-who|\* puppet|\* postgres|\* rh-postgres|\* tomcat|\* foreman|\* gofer|\* mongo|\* rh-mongodb34-mongod|\* dynflow|\* osbuild-|\* elasticsearch|\* oracle' | egrep --color=always '^|failed|inactive|activating|deactivating|masked'"
-		log_cmd "egrep '\.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 5 -B 1 | egrep '\.service -|Loaded:|Active:|^$' | uniq | egrep -A 2 ' httpd.service -| pulp| qdrouterd.service -| qpidd.service -| mosquitto.service -| squid.service -| redis.service -| virt-who.service -| puppet|postgres| tomcat.service -| foreman| gofer.service -|mongo| dynflow| osbuild| elasticsearch.service -| oracle' | egrep --color=always '^|failed|inactive|activating|deactivating|masked'"
+		SERVICE_LIST=$(for i in postgresql rh-postgresql12-postgresql postmaster foreman foreman-proxy katello httpd mongod mongos rh-mongodb34-mongod tomcat candlepin qdrouterd qpidd squid elasticsearch redis puppet puppetserver virt-who mosquitto goferd osbuild; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.service -" -A 10 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.target -" -A 10 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting';done)
+		log "$SERVICE_LIST"
+		SERVICE_LIST=$(for i in dynflowd smart_proxy_dynflow_core; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.service -" -A 10 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.target -" -A 10 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting';done)
+		log "$SERVICE_LIST"
+		SERVICE_LIST=$(for i in dynflow-sidekiq; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.*service -" -A 10 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.*target -" -A 10 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; done)
+		log "$SERVICE_LIST"
+		SERVICE_LIST=$(for i in pulp pulp_celerybeat pulpcore-resource-manager pulp_resource_manager pulp_streamer pulpcore-api pulpcore-content pulp-content pulp_workers; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.service -" -A 10 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.target -" -A 10 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting';done)
+		log "$SERVICE_LIST"
+		SERVICE_LIST=$(for i in pulpcore-worker pulp-worker; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.*service -" -A 10 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.*target -" -A 10 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; done)
+		log "$SERVICE_LIST"
 		log "---"
 		log
 	elif [ -e $base_dir/chkconfig ]; then
@@ -3131,7 +3088,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
 
 
-	if [ ! -e $base_dir/var/log/cobbler ] && [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep cobblerd`" ] && [ ! "`egrep -i 'cobblerd' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+	if [ ! -e $base_dir/var/log/cobbler ] && [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep cobblerd`" ] && [ ! "`egrep -i 'cobblerd' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 		log_cmd "echo '## cobblerd (Satellite 5)' | grep --color=always \#"
 		echo '## cobblerd (Satellite 5)' | grep --color=always \#
@@ -3158,7 +3115,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -3182,7 +3139,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
 	fi
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep rhn-search`" ] && [ ! "`egrep -i 'rhn-search' $base_dir/installed-rpms $base_dir/ps $base_dir/var/log/boot.log 2>/dev/null | head -1`" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep rhn-search`" ] && [ ! "`egrep -i 'rhn-search' $base_dir/installed-rpms $base_dir/ps $base_dir/var/log/boot.log 2>/dev/null | head -1`" ]; then
 
 		log_cmd "echo '## rhn-search (Satellite 5)' | grep --color=always \#"
 		echo '## rhn-search (Satellite 5)' | grep --color=always \#
@@ -3209,7 +3166,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -3226,7 +3183,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
 	fi
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep jabberd`" ] && [ ! "`egrep -i 'jabberd' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep jabberd`" ] && [ ! "`egrep -i 'jabberd' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 		log_cmd "echo '## jabberd (Satellite 5)' | grep --color=always \#"
 		echo '## jabberd (Satellite 5)' | grep --color=always \#
@@ -3253,7 +3210,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -3263,7 +3220,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
 	fi
 
-	if [ ! -e $base_dir/var/log/rhn/rhn_taskomatic_daemon.log ] && [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep taskomatic`" ] && [ ! "`egrep -i 'taskomatic' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+	if [ ! -e $base_dir/var/log/rhn/rhn_taskomatic_daemon.log ] && [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep taskomatic`" ] && [ ! "`egrep -i 'taskomatic' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 		log_cmd "echo '## taskomatic (Satellite 5)' | grep --color=always \#"
 		echo '## taskomatic (Satellite 5)' | grep --color=always \#
@@ -3290,7 +3247,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -3311,7 +3268,7 @@ if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
 fi
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/chkconfig | egrep oracle`" ] && [ ! "`egrep -i 'oracle-server|spacewalk-backend-sql-oracle' $base_dir/installed-rpms 2>/dev/null | head -1`" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/chkconfig | egrep oracle`" ] && [ ! "`egrep -i 'oracle-server|spacewalk-backend-sql-oracle' $base_dir/installed-rpms 2>/dev/null | head -1`" ]; then
 
 	if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
@@ -3358,7 +3315,7 @@ else
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -3384,7 +3341,7 @@ fi
 
 
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep postgres`" ] && [ ! "`egrep -i postgres $base_dir/chkconfig $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] && [ ! -d "$base_foreman/var/lib/pgsql" ] && [ ! -d "$base_foreman/var/opt/rh/rh-postgresql12" ] && [ ! -d "$base_dir/sos_commands/postgresql" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep postgres`" ] && [ ! "`egrep -i postgres $base_dir/chkconfig $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] && [ ! -d "$base_foreman/var/lib/pgsql" ] && [ ! -d "$base_foreman/var/opt/rh/rh-postgresql12" ] && [ ! -d "$base_dir/sos_commands/postgresql" ]; then
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ] || [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
@@ -3435,301 +3392,313 @@ else
 		log
 	fi
 
+	if [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
+		log "using jq to extract basic component service info"
+		log "---"
+		CONTAINER_STATUS="$(for i in $(egrep -ir postgres $base_dir/sos_commands/podman/containers/* | sort -k 3 | awk -F":" '{print $1}'); do jq '.[] | select(.Name == "postgres") | .Name, .State, .HostConfig.Ulimits' $i; echo; done)"
+		log "$CONTAINER_STATUS"
+		log "---"
+		log
 
-	SERVICE_NAME='postgres'
-	log "// $SERVICE_NAME service status"
-	log "---"
-	log_cmd "egrep -h '$SERVICE_NAME|postmaster' $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
-	log
-	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* postmaster\" -A 20 | sed -n \"/^\* postmaster/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-		SERVICE_NAME='rh-postgresql12-postgresql'
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* postmaster\" -A 20 | sed -n \"/^\* postmaster/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
-		log
-		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
-	fi
-	log "---"
-	log
-
-	log "// hammer ping output"
-	log "grep -A2 database /sos_commands/foreman/hammer_ping"
-	log "---"
-	log_cmd "grep -A2 database $base_dir/sos_commands/foreman/hammer_ping | egrep --color=always '^|FAIL|[1..9] Failed'"
-	log "---"
-	log
-
-	log "// is postgres listening?"
-	log "grepping netstat_-W_-neopa file"
-	log "---"
-	log_cmd "egrep '^Active|^Proto|postgres|postmaster' $base_dir/sos_commands/networking/netstat_-W_-neopa | sed -n '/^Active/,/^Active/p' | sed '$ d' | egrep '^Active|^Proto|LISTEN|tcp|udp'"
-	log "---"
-	log
-
-	log "// is ipv6 disabled?"
-	log "egrep ipv6 /sos_commands/grub2/grub2-mkconfig_--no-grubenv-update"
-	log "egrep ipv6 /etc/sysctl.d/\*"
-	log "egrep -i ipv6 /etc/sysconfig/network"
-	log "---"
-	log_cmd "egrep -H ipv6 $base_dir/sos_commands/grub2/grub2-mkconfig_--no-grubenv-update"
-	log
-	log_cmd "egrep -H ipv6 $base_dir/etc/sysctl.d/*"
-	log
-	log_cmd "egrep -Hi ipv6 $base_dir/etc/sysconfig/network"
-	log "---"
-	log
-	log "Note:  Disabling ipv6 via grub can break postgres: https://access.redhat.com/solutions/5045841"
-	log
-
-	if [ "$EARLY_SATELLITE" == "FALSE" ]; then
-		log "// is postgres remote?"
-		#log "grepping /etc/foreman-installer/scenarios.d/satellite-answers.yaml"
+		SERVICE_NAME='postgres'
+		log "// $SERVICE_NAME service status"
 		log "---"
-		log "foreman db:"
-		if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
-			log_cmd "egrep -i 'db_username|foreman_url' $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
-		fi
-		if [ "$CAPSULE_SERVER" == "TRUE" ]; then
-			log_cmd "egrep -i 'db_username|foreman_url' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
-		fi
+		log_cmd "egrep -h '$SERVICE_NAME|postmaster|postgresql' $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
-		log "pulpcore db:"
-		if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
-			log_cmd "egrep -i 'pulpcore_postgresql' $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
-		fi
-		if [ "$CAPSULE_SERVER" == "TRUE" ]; then
-			log_cmd "egrep -i 'pulpcore_postgresql' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
-		fi
-		log
-		log "candlepin db:"
-		if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
-			log_cmd "egrep -i 'candlepin_db_host' $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
-		fi
-		if [ "$CAPSULE_SERVER" == "TRUE" ]; then
-			log_cmd "egrep -i 'candlepin_db_host' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+		if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+			#log_cmd "egrep ' postmaster.service -| postgres.service -| postgresql.service -| rh-postgresql12-postgresql.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
+			SERVICE_LIST=$(for i in postgresql rh-postgresql12-postgresql postmaster; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.service -" -A 50 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.target -" -A 50 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting';done)
+			log "$SERVICE_LIST"
+		else
+			log
+			log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 		fi
 		log "---"
 		log
-	fi
 
-	log "// postgres idle process (everything)"
-	log "egrep -hc ^postgres /ps | grep idle$"
-	log "---"
-	log_cmd "if [ -f $base_dir/ps ]; then egrep -hc ^postgres $base_dir/ps 2>&1 | grep idle$; fi"
-	log "---"
-	log
-
-	log "// timezone used in postgres"
-	log "cat /var/lib/pgsql/data/postgresql.conf | egrep ^timezone"
-	log "ls -l /etc/localtime"
-	log "---"
-	log_cmd "cat $base_dir/var/lib/pgsql/data/postgresql.conf | egrep ^timezone"
-	log_cmd "ls -l $base_dir/etc/localtime"
-	log "---"
-	log
-
-	if [ "$SATELLITE_INSTALLED" == 'TRUE' ]; then
-		log "// db_pool value"
-		log "egrep pool: /etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml} /etc/foreman/database.yml"
+		log "// hammer ping output"
+		log "grep -A2 database /sos_commands/foreman/hammer_ping"
 		log "---"
-		log_cmd "egrep pool: $base_dir/etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml} $base_dir/etc/foreman/database.yml"
-		log "---"
-		log
-		log "Note:  The value in /etc/foreman/database.yml does not always match the value in the answers.yaml file(s)."
-		log
-	fi
-
-	log "// hugepages tuning settings"
-	log "---"
-	log_cmd "grep hugepages $base_dir/etc/default/grub;if [ \"`grep hugepages $base_dir/etc/tuned/* 2>/dev/null`\"]; then echo; grep hugepages $base_dir/etc/tuned/* 2>/dev/null; echo active tuned profile; cat $base_dir/sos_commands/tuned/tuned-adm_active; fi"
-	log "---"
-	log
-
-	log "// current tuned-adm profile"
-	log "cat /sos_commands/tuned/tuned-adm_active"
-	log "---"
-	log_cmd "cat $base_dir/sos_commands/tuned/tuned-adm_active"
-	log "---"
-	log
-
-	log "// postgres storage consumption"
-	log "cat /sos_commands/postgresql/du_-sh_.var.lib.pgsql /sos_commands/postgresql/du_-sh_.var.opt.rh.rh-postgresql12.lib.pgsql"
-	log "---"
-	log_cmd "cat $base_dir/sos_commands/postgresql/du_-sh_.var.lib.pgsql $base_dir/sos_commands/postgresql/du_-sh_.var.opt.rh.rh-postgresql12.lib.pgsql 2>/dev/null | sed s'/\/var\/lib\/pgsql/\/var\/lib\/pgsql    # pre-6.8 or on RHEL 8+/'g | sed s'/rh-postgresql12\/lib\/pgsql/rh-postgresql12\/lib\/pgsql    # 6.8+ on RHEL7/'g"
-	log "---"
-	log
-
-	if [ -f "$base_dir/sos_commands/katello/db_table_size" ]; then
-
-		log "// top foreman tables consumption"
-		log "head -n30 /sos_commands/katello/db_table_size"
-		log "---"
-		log_cmd "head -n30 $base_dir/sos_commands/katello/db_table_size 2>/dev/null | egrep '^| GB'"
+		log_cmd "grep -A2 database $base_dir/sos_commands/foreman/hammer_ping | egrep --color=always '^|FAIL|[1..9] Failed'"
 		log "---"
 		log
 
-	elif [ -f "$base_dir/sos_commands/foreman/foreman_db_tables_sizes" ] || [ -f "$base_dir/sos_commands/candlepin/candlepin_db_tables_sizes" ] || [ -f "$base_dir/sos_commands/pulpcore/pulpcore_db_tables_sizes" ]; then
-
-		log "// top foreman tables consumption"
-		log "head -n30 /sos_commands/foreman/foreman_db_tables_sizes"
+		log "// is postgres listening?"
+		log "grepping netstat_-W_-neopa file"
 		log "---"
-		log_cmd "head -n30 $base_dir/sos_commands/foreman/foreman_db_tables_sizes 2>/dev/null"
+		log_cmd "egrep '^Active|^Proto|postgres|postmaster' $base_dir/sos_commands/networking/netstat_-W_-neopa | sed -n '/^Active/,/^Active/p' | sed '$ d' | egrep '^Active|^Proto|LISTEN|tcp|udp'"
 		log "---"
 		log
 
-		log "// top candlepin tables consumption"
-		log "head -n30 /sos_commands/candlepin/candlepin_db_tables_sizes"
+		log "// is ipv6 disabled?"
+		log "egrep ipv6 /sos_commands/grub2/grub2-mkconfig_--no-grubenv-update"
+		log "egrep ipv6 /etc/sysctl.d/\*"
+		log "egrep -i ipv6 /etc/sysconfig/network"
 		log "---"
-		log_cmd "head -n30 $base_dir/sos_commands/candlepin/candlepin_db_tables_sizes 2>/dev/null"
+		log_cmd "egrep -H ipv6 $base_dir/sos_commands/grub2/grub2-mkconfig_--no-grubenv-update"
+		log
+		log_cmd "egrep -H ipv6 $base_dir/etc/sysctl.d/*"
+		log
+		log_cmd "egrep -Hi ipv6 $base_dir/etc/sysconfig/network"
+		log "---"
+		log
+		log "Note:  Disabling ipv6 via grub can break postgres: https://access.redhat.com/solutions/5045841"
+		log
+
+		if [ "$EARLY_SATELLITE" == "FALSE" ]; then
+			log "// is postgres remote?"
+			#log "grepping /etc/foreman-installer/scenarios.d/satellite-answers.yaml"
+			log "---"
+			log "foreman db:"
+	#		if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
+	#			log_cmd "egrep -i 'host' $base_dir//etc/foreman/database.yml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+	#		fi
+			if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
+				log_cmd "egrep -v '::' $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml | egrep -i "^foreman:" -A 20 | egrep 'foreman:|db_username|db_host|servername' | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+			fi
+			if [ "$CAPSULE_SERVER" == "TRUE" ]; then
+	#			log_cmd "egrep -i '^foreman:|foreman_url' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+				log_cmd "egrep -v '::' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | egrep -i "^foreman:" -A 20 | egrep 'foreman:|db_username|db_host|servername' | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+			fi
+			log "---"
+			log "pulpcore db:"
+			if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
+				log_cmd "egrep -i 'pulpcore_postgresql' $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+			fi
+			if [ "$CAPSULE_SERVER" == "TRUE" ]; then
+				log_cmd "egrep -i 'pulpcore_postgresql' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+			fi
+			log
+			log "candlepin db:"
+			if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
+				log_cmd "egrep -i 'candlepin_db_host' $base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+			fi
+			if [ "$CAPSULE_SERVER" == "TRUE" ]; then
+				log_cmd "egrep -i 'candlepin_db_host' $base_dir/etc/foreman-installer/scenarios.d/capsule-answers.yaml | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|localhost'"
+			fi
+			log "---"
+			log
+		fi
+
+		log "// postgres idle process (everything)"
+		log "egrep -hc ^postgres /ps | grep idle$"
+		log "---"
+		log_cmd "if [ -f $base_dir/ps ]; then egrep -hc ^postgres $base_dir/ps 2>&1 | grep idle$; fi"
 		log "---"
 		log
 
-		log "// top pulpcore tables consumption"
-		log "head -n30 /sos_commands/pulpcore/pulpcore_db_tables_sizes"
+		log "// timezone used in postgres"
+		log "cat /var/lib/pgsql/data/postgresql.conf | egrep ^timezone"
+		log "ls -l /etc/localtime"
 		log "---"
-		log_cmd "head -n30 $base_dir/sos_commands/pulpcore/pulpcore_db_tables_sizes 2>/dev/null"
+		log_cmd "cat $base_dir/var/lib/pgsql/data/postgresql.conf | egrep ^timezone"
+		log_cmd "ls -l $base_dir/etc/localtime"
+		log "---"
+		log
+
+		if [ "$SATELLITE_INSTALLED" == 'TRUE' ]; then
+			log "// db_pool value"
+			log "egrep pool: /etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml} /etc/foreman/database.yml"
+			log "---"
+			log_cmd "egrep pool: $base_dir/etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml} $base_dir/etc/foreman/database.yml"
+			log "---"
+			log
+			log "Note:  The value in /etc/foreman/database.yml does not always match the value in the answers.yaml file(s)."
+			log
+		fi
+
+		log "// hugepages tuning settings"
+		log "---"
+		log_cmd "grep hugepages $base_dir/etc/default/grub;if [ \"`grep hugepages $base_dir/etc/tuned/* 2>/dev/null`\"]; then echo; grep hugepages $base_dir/etc/tuned/* 2>/dev/null; echo active tuned profile; cat $base_dir/sos_commands/tuned/tuned-adm_active; fi"
+		log "---"
+		log
+
+		log "// current tuned-adm profile"
+		log "cat /sos_commands/tuned/tuned-adm_active"
+		log "---"
+		log_cmd "cat $base_dir/sos_commands/tuned/tuned-adm_active"
+		log "---"
+		log
+
+		log "// postgres storage consumption"
+		log "cat /sos_commands/postgresql/du_-sh_.var.lib.pgsql /sos_commands/postgresql/du_-sh_.var.opt.rh.rh-postgresql12.lib.pgsql"
+		log "---"
+		log_cmd "cat $base_dir/sos_commands/postgresql/du_-sh_.var.lib.pgsql $base_dir/sos_commands/postgresql/du_-sh_.var.opt.rh.rh-postgresql12.lib.pgsql 2>/dev/null | sed s'/\/var\/lib\/pgsql/\/var\/lib\/pgsql    # pre-6.8 or on RHEL 8+/'g | sed s'/rh-postgresql12\/lib\/pgsql/rh-postgresql12\/lib\/pgsql    # 6.8+ on RHEL7/'g"
+		log "---"
+		log
+
+		if [ -f "$base_dir/sos_commands/katello/db_table_size" ]; then
+
+			log "// top foreman tables consumption"
+			log "head -n30 /sos_commands/katello/db_table_size"
+			log "---"
+			log_cmd "head -n30 $base_dir/sos_commands/katello/db_table_size 2>/dev/null | egrep '^| GB'"
+			log "---"
+			log
+
+		elif [ -f "$base_dir/sos_commands/foreman/foreman_db_tables_sizes" ] || [ -f "$base_dir/sos_commands/candlepin/candlepin_db_tables_sizes" ] || [ -f "$base_dir/sos_commands/pulpcore/pulpcore_db_tables_sizes" ]; then
+
+			log "// top foreman tables consumption"
+			log "head -n30 /sos_commands/foreman/foreman_db_tables_sizes"
+			log "---"
+			log_cmd "head -n30 $base_dir/sos_commands/foreman/foreman_db_tables_sizes 2>/dev/null"
+			log "---"
+			log
+
+			log "// top candlepin tables consumption"
+			log "head -n30 /sos_commands/candlepin/candlepin_db_tables_sizes"
+			log "---"
+			log_cmd "head -n30 $base_dir/sos_commands/candlepin/candlepin_db_tables_sizes 2>/dev/null"
+			log "---"
+			log
+
+			log "// top pulpcore tables consumption"
+			log "head -n30 /sos_commands/pulpcore/pulpcore_db_tables_sizes"
+			log "---"
+			log_cmd "head -n30 $base_dir/sos_commands/pulpcore/pulpcore_db_tables_sizes 2>/dev/null"
+			log "---"
+			log
+
+
+		fi
+
+		log "// postgres locale"
+		log "from file /var/lib/pgsql/data/postgresql.conf"
+		log "---"
+		log_cmd "egrep locale $base_dir/var/lib/pgsql/data/postgresql.conf"
 		log "---"
 		log
 
 
-	fi
+	#	if [ ! -f "$base_dir/sos_commands/postgresql/du_-sh_.var..opt.rh.rh-postgresql12.lib.pgsql" ] && [ -d "$base_foreman/var/lib/pgsql/data" ] && [ ! -d "$base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data" ]; then
+		if [ -d "$base_foreman/var/lib/pgsql/data" ] || [ -e "$base_dir/sos_commands/postgresql/du_-sh_.var.lib.pgsql" ]; then
 
-	log "// postgres locale"
-	log "from file /var/lib/pgsql/data/postgresql.conf"
-	log "---"
-	log_cmd "egrep locale $base_dir/var/lib/pgsql/data/postgresql.conf"
-	log "---"
-	log
+			log "// pre-Satellite 6.8, or 6.11+ on RHEL 8+"
+			log
 
+			log "// postgres configuration"
+			log "egrep '^[[:alpha:]]' /var/lib/pgsql/data/postgresql.conf | sort"
+			log "---"
+			log_cmd "egrep '^[[:alpha:]]' $base_foreman/var/lib/pgsql/data/postgresql.conf | sort"
+			log
+			log "---"
+			log
 
-#	if [ ! -f "$base_dir/sos_commands/postgresql/du_-sh_.var..opt.rh.rh-postgresql12.lib.pgsql" ] && [ -d "$base_foreman/var/lib/pgsql/data" ] && [ ! -d "$base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data" ]; then
-	if [ -d "$base_foreman/var/lib/pgsql/data" ] || [ -e "$base_dir/sos_commands/postgresql/du_-sh_.var.lib.pgsql" ]; then
-
-		log "// pre-Satellite 6.8, or 6.11+ on RHEL 8+"
-		log
-
-		log "// postgres configuration"
-		log "egrep '^[[:alpha:]]' /var/lib/pgsql/data/postgresql.conf | sort"
-		log "---"
-		log_cmd "egrep '^[[:alpha:]]' $base_foreman/var/lib/pgsql/data/postgresql.conf | sort"
-		log
-		log "---"
-		log
-
-		log "// postgres tuning settings"
-		log "egrep '^[[:alpha:]]' /var/lib/pgsql/data/postgresql.conf | egrep 'max_connections|shared_buffers|work_mem|checkpoint_segments|checkpoint_completion_target|autovacuum_cost_limit|autovacuum_vacuum_cost_limit|effective_cache_size' | sort"
-		log "---"
-		log_cmd "egrep '^[[:alpha:]]' $base_foreman/var/lib/pgsql/data/postgresql.conf | egrep 'max_connections|shared_buffers|work_mem|checkpoint_segments|checkpoint_completion_target|autovacuum_cost_limit|autovacuum_vacuum_cost_limit|effective_cache_size' | sort | GREP_COLORS='ms=01;33' egrep -i --color=always '^|checkpoint_segment|autovacuum_cost_limit'"
-		log "---"
-		log
-		log "Note:  The parameters checkpoint_segment and autovacuum_cost_limit can cause errors when upgrading to Satellite 6.7"
-		log
+			log "// postgres tuning settings"
+			log "egrep '^[[:alpha:]]' /var/lib/pgsql/data/postgresql.conf | egrep 'max_connections|shared_buffers|work_mem|checkpoint_segments|checkpoint_completion_target|autovacuum_cost_limit|autovacuum_vacuum_cost_limit|effective_cache_size' | sort"
+			log "---"
+			log_cmd "egrep '^[[:alpha:]]' $base_foreman/var/lib/pgsql/data/postgresql.conf | egrep 'max_connections|shared_buffers|work_mem|checkpoint_segments|checkpoint_completion_target|autovacuum_cost_limit|autovacuum_vacuum_cost_limit|effective_cache_size' | sort | GREP_COLORS='ms=01;33' egrep -i --color=always '^|checkpoint_segment|autovacuum_cost_limit'"
+			log "---"
+			log
+			log "Note:  The parameters checkpoint_segment and autovacuum_cost_limit can cause errors when upgrading to Satellite 6.7"
+			log
 
 
 
-	fi
+		fi
 
-	if [ -d $base_dir/var/lib/pgsql/data/pg_log ]; then
+		if [ -d $base_dir/var/lib/pgsql/data/pg_log ]; then
 
-		log "// deadlocks"
-		log "grep -h -i deadlock /var/lib/pgsql/data/pg_log/*.log"
-		log "---"
-		log_cmd "grep -h -i deadlock /var/lib/pgsql/data/pg_log/*.log | grep -v '[acpi]'"
-		log "---"
-		log
+			log "// deadlocks"
+			log "grep -h -i deadlock /var/lib/pgsql/data/pg_log/*.log"
+			log "---"
+			log_cmd "grep -h -i deadlock /var/lib/pgsql/data/pg_log/*.log | grep -v '[acpi]'"
+			log "---"
+			log
 
-		log "// deadlock count"
-		log "grep -h -i deadlock /var/lib/pgsql/data/pg_log/*.log | wc -l"
-		log "---"
-		log_cmd "grep -h -i deadlock $base_foreman/var/lib/pgsql/data/pg_log/*.log | wc -l"
-		log "---"
-		log
+			log "// deadlock count"
+			log "grep -h -i deadlock /var/lib/pgsql/data/pg_log/*.log | wc -l"
+			log "---"
+			log_cmd "grep -h -i deadlock $base_foreman/var/lib/pgsql/data/pg_log/*.log | wc -l"
+			log "---"
+			log
 
-		log "// ERROR count"
-		log "grep -h -i ERROR /var/lib/pgsql/data/pg_log/*.log | wc -l"
-		log "---"
-		log_cmd "grep ERROR $base_foreman/var/lib/pgsql/data/pg_log/*.log | wc -l"
-		log "---"
-		log
+			log "// ERROR count"
+			log "grep -h -i ERROR /var/lib/pgsql/data/pg_log/*.log | wc -l"
+			log "---"
+			log_cmd "grep ERROR $base_foreman/var/lib/pgsql/data/pg_log/*.log | wc -l"
+			log "---"
+			log
 
-		log "// ERRORs (filtered)"
-		log "grep -h -i ERROR /var/lib/pgsql/data/pg_log/*.log"
-		log "---"
-		log_cmd "grep -h ERROR $base_foreman/var/lib/pgsql/data/pg_log/*.log | tail -100 | sort -n | egrep -v '{|}|katello_rpms.filename' | cut -c -10240 | egrep 'katello_docker_meta_tags'"
-		log "---"
-		log
+			log "// ERRORs (filtered)"
+			log "grep -h -i ERROR /var/lib/pgsql/data/pg_log/*.log"
+			log "---"
+			log_cmd "grep -h ERROR $base_foreman/var/lib/pgsql/data/pg_log/*.log | tail -100 | sort -n | egrep -v '{|}|katello_rpms.filename' | cut -c -10240 | egrep 'katello_docker_meta_tags'"
+			log "---"
+			log
 
-	fi
+		fi
 
-	if [ -d "$base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data" ]; then
+		if [ -d "$base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data" ]; then
 
-		log
-		log "// Satellite 6.8 or later on RHEL 7"
-		log
+			log
+			log "// Satellite 6.8 or later on RHEL 7"
+			log
 
-		log "// Current Configuration"
-		log "grep -v -h \# /var/opt/rh/rh-postgresql12/data/postgresql.conf | grep -v ^$ | grep -v -P ^\"\\t\\t\".*#"
-		log "---"
-		log_cmd "grep -v -h \# $base_dir/var/opt/rh/rh-postgresql12/data/postgresql.conf 2>/dev/null | grep -v ^$ | grep -v -P ^\"\\t\\t\".*#"
-		log "---"
-		log
+			log "// Current Configuration"
+			log "grep -v -h \# /var/opt/rh/rh-postgresql12/data/postgresql.conf | grep -v ^$ | grep -v -P ^\"\\t\\t\".*#"
+			log "---"
+			log_cmd "grep -v -h \# $base_dir/var/opt/rh/rh-postgresql12/data/postgresql.conf 2>/dev/null | grep -v ^$ | grep -v -P ^\"\\t\\t\".*#"
+			log "---"
+			log
 
-		log "// postgres configuration"
-		log "grep -h 'max_connections\|shared_buffers\|work_mem\|checkpoint_segments\|checkpoint_completion_target\|effective_cache_size\|autovacuum_vacuum_cost_limit' /var/opt/rh/rh-postgresql12/lib/pgsql/data/postgresql.conf | grep -v '^#'"
-		log "---"
-		log_cmd "grep -h 'max_connections\|shared_buffers\|work_mem\|checkpoint_segments\|checkpoint_completion_target\|effective_cache_size\|autovacuum_vacuum_cost_limit' $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/postgresql.conf 2>/dev/null | grep -v '^#'"
-		log "---"
-		log
+			log "// postgres configuration"
+			log "grep -h 'max_connections\|shared_buffers\|work_mem\|checkpoint_segments\|checkpoint_completion_target\|effective_cache_size\|autovacuum_vacuum_cost_limit' /var/opt/rh/rh-postgresql12/lib/pgsql/data/postgresql.conf | grep -v '^#'"
+			log "---"
+			log_cmd "grep -h 'max_connections\|shared_buffers\|work_mem\|checkpoint_segments\|checkpoint_completion_target\|effective_cache_size\|autovacuum_vacuum_cost_limit' $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/postgresql.conf 2>/dev/null | grep -v '^#'"
+			log "---"
+			log
 
-		log "// deadlocks"
-		log "grep -h -i deadlock /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log"
-		log "---"
-		log_cmd "grep -h -i deadlock $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | grep -v '[acpi]'"
-		log "---"
-		log
+			log "// deadlocks"
+			log "grep -h -i deadlock /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log"
+			log "---"
+			log_cmd "grep -h -i deadlock $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | grep -v '[acpi]'"
+			log "---"
+			log
 
-		log "// deadlock count"
-		log "grep -h -i deadlock /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
-		log "---"
-		log_cmd "grep -h -i deadlock $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
-		log "---"
-		log
+			log "// deadlock count"
+			log "grep -h -i deadlock /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
+			log "---"
+			log_cmd "grep -h -i deadlock $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
+			log "---"
+			log
 
-		log "// ERRORs (filtered)"
-		log "grep -h -i ERROR /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log"
-		log "---"
-		log_cmd "grep -h -i ERROR $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | egrep -v '{|}|katello_rpms.filename' | tail -100 | sort -n | cut -c -10240 | egrep 'katello_docker_meta_tags'"
-		log "---"
-		log
+			log "// ERRORs (filtered)"
+			log "grep -h -i ERROR /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log"
+			log "---"
+			log_cmd "grep -h -i ERROR $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | egrep -v '{|}|katello_rpms.filename' | tail -100 | sort -n | cut -c -10240 | egrep 'katello_docker_meta_tags'"
+			log "---"
+			log
 
-		log "// ERROR count"
-		log "grep -h -i ERROR /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
-		log "---"
-		log_cmd "grep -h -i ERROR $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
-		log "---"
-		log
+			log "// ERROR count"
+			log "grep -h -i ERROR /var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
+			log "---"
+			log_cmd "grep -h -i ERROR $base_dir/var/opt/rh/rh-postgresql12/lib/pgsql/data/log/*.log | wc -l"
+			log "---"
+			log
 
-	fi
+		fi
 
-	if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
+		if [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
-		log "// database size"
-		log "cat /db-control-report"
-		log "---"
-		log_cmd "cat $base_dir/db-control-report"
-		log "---"
-		log
+			log "// database size"
+			log "cat /db-control-report"
+			log "---"
+			log_cmd "cat $base_dir/db-control-report"
+			log "---"
+			log
 
-		log "// number of postgres sql output files"
-		log "find /conf/rhn/sysconfig/rhn/postgres -type f | wc -l"
-		log "---"
-		log_cmd "find $base_dir/conf/rhn/sysconfig/rhn/postgres -type f | wc -l"
-		log "---"
-		log
+			log "// number of postgres sql output files"
+			log "find /conf/rhn/sysconfig/rhn/postgres -type f | wc -l"
+			log "---"
+			log_cmd "find $base_dir/conf/rhn/sysconfig/rhn/postgres -type f | wc -l"
+			log "---"
+			log
 
-	fi
+		fi
+
+	fi # if [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
 
 
 fi
@@ -3737,7 +3706,7 @@ fi
 
 
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep httpd`" ] && [ ! "`egrep -i httpd $base_dir/chkconfig $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/var/log/httpd" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep httpd`" ] && [ ! "`egrep -i httpd $base_dir/chkconfig $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/var/log/httpd" ]; then
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ] || [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
@@ -3791,16 +3760,15 @@ else
 	log "---"
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|mount' | egrep --color=always '^|5:off'"
 	log
-	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep \"^\* $SERVICE_NAME.service\" $base_dir/sysmgmt/services.txt -A 10 | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-		SERVICE_NAME='light-httpd'
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+		#log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
+		SERVICE_LIST=$(for i in httpd; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.service -" -A 50 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.target -" -A 50 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting';done)
+		log "$SERVICE_LIST"
 	else
 		log
-		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 	fi
-	log "---"
-	log
+
 
 	log "// is apache listening?"
 	log "grepping netstat_-W_-neopa file for ports 443 and 80"
@@ -3878,41 +3846,41 @@ else
 	log
 
 	#if [ -f "$base_foreman/var/log/httpd/foreman-ssl_access_ssl.log" ]; then
-#	if [ -f "$base_dir/sysmgmt/foreman-ssl_access_ssl.log" ]; then
+#	if [ -f "$base_dir/var/log/httpd/foreman-ssl_access_ssl.log" ]; then
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; then
 
 		log "// TOP 20 IP addresses sending https requests to Satellite (Satellite and capsule servers highlighted)"
 		#log "awk '{print \$1}' /var/log/httpd/foreman-ssl_access_ssl.log | sort | uniq -c | sort -nr | head -n20"
-		log "awk '{print \$1}' /sysmgmt/foreman-ssl_access_ssl.log | sort | uniq -c | sort -nr | head -n20"
+		log "awk '{print \$1}' /var/log/httpd/foreman-ssl_access_ssl.log | sort | uniq -c | sort -nr | head -n20"
 		log "---"
-		log_cmd "awk '{print \$1}' $base_dir/sysmgmt/foreman-ssl_access_ssl.log | sort | uniq -c | sort -nr | head -n20 | egrep --color=always \"^|$SATELLITE_IP|$CAPSULE_IPS\""
+		log_cmd "awk '{print \$1}' $base_dir/var/log/httpd/foreman-ssl_access_ssl.log | sort | uniq -c | sort -nr | head -n20 | egrep --color=always \"^|$SATELLITE_IP|$CAPSULE_IPS\""
 		log "---"
 		log
 
 		log "// TOP 20 IP addresses sending https requests to Satellite - not from Satellite or capsule servers (detailed)"
-		log "awk '{print \$1,\$4}' /sysmgmt/foreman-ssl_access_ssl.log | egrep -v '\$SATELLITE_IP|\$CAPSULE_IPS' | cut -d: -f1,2,3 | uniq -c | sort -nr | head -n20"
+		log "awk '{print \$1,\$4}' /var/log/httpd/foreman-ssl_access_ssl.log | egrep -v '\$SATELLITE_IP|\$CAPSULE_IPS' | cut -d: -f1,2,3 | uniq -c | sort -nr | head -n20"
 		log "---"
-		log_cmd "awk '{print \$1,\$4}' $base_dir/sysmgmt/foreman-ssl_access_ssl.log | egrep -v '$SATELLITE_IP|$CAPSULE_IPS' | cut -d: -f1,2,3 | uniq -c | sort -nr | head -n20"
+		log_cmd "awk '{print \$1,\$4}' $base_dir/var/log/httpd/foreman-ssl_access_ssl.log | egrep -v '$SATELLITE_IP|$CAPSULE_IPS' | cut -d: -f1,2,3 | uniq -c | sort -nr | head -n20"
 		log "---"
 		log
 
 		log "// TOP 50 URIs sending https requests to Satellite - not from Satellite or capsule servers"
-		log "awk '{print \$1, \$6, \$7}' /sysmgmt/foreman-ssl_access_ssl.log | egrep -v '\$SATELLITE_IP|\$CAPSULE_IPS' | sort | uniq -c | sort -nr | head -n 50"
+		log "awk '{print \$1, \$6, \$7}' /var/log/httpd/foreman-ssl_access_ssl.log | egrep -v '\$SATELLITE_IP|\$CAPSULE_IPS' | sort | uniq -c | sort -nr | head -n 50"
 		log "---"
-		log_cmd "awk '{print \$1, \$6, \$7}' $base_dir/sysmgmt/foreman-ssl_access_ssl.log | egrep -v '$SATELLITE_IP|$CAPSULE_IPS' | sort | uniq -c | sort -nr | head -n 50"
+		log_cmd "awk '{print \$1, \$6, \$7}' $base_dir/var/log/httpd/foreman-ssl_access_ssl.log | egrep -v '$SATELLITE_IP|$CAPSULE_IPS' | sort | uniq -c | sort -nr | head -n 50"
 		log "---"
 		log
 
 		log "// General HTTP return codes in apache logs"
-		log "\$n;grep -P '\" \$n\d\d ' /sysmgmt/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
+		log "\$n;grep -P '\" \$n\d\d ' /var/log/httpd/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
 		log "---"
-		log_cmd "grep -P '\" 2\d\d ' $base_foreman/sysmgmt/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
+		log_cmd "grep -P '\" 2\d\d ' $base_foreman/var/log/httpd/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
 		log
-		log_cmd "grep -P '\" 3\d\d ' $base_foreman/sysmgmt/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
+		log_cmd "grep -P '\" 3\d\d ' $base_foreman/var/log/httpd/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
 		log
-		log_cmd "grep -P '\" 4\d\d ' $base_foreman/sysmgmt/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
+		log_cmd "grep -P '\" 4\d\d ' $base_foreman/var/log/httpd/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
 		log
-		log_cmd "grep -P '\" 5\d\d ' $base_foreman/sysmgmt/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
+		log_cmd "grep -P '\" 5\d\d ' $base_foreman/var/log/httpd/foreman-ssl_access_ssl.log | awk '{print \$9}' | sort | egrep ^[[:digit:]] | uniq -c | sort -nr"
 		log "---"
 		log
 		log "2xx: success:  the request was successfully received, understood, and accepted"
@@ -4233,7 +4201,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 	export GREP_COLORS='ms=01;31'
 
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep foreman`" ] && [ ! "`egrep -i foreman $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/sysmgmt/production.log 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/var/log/foreman-proxy" ] && [ ! -d "$base_dir/var/log/foreman" ] && [ ! -d "$base_dir/var/log/foreman-installer" ] && [ ! -d "$base_dir/var/log/foreman-maintain" ] && [ ! -d "$base_dir/var/log/katello-installer" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep foreman`" ] && [ ! "`egrep -i foreman $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/var/log/foreman/production* 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/var/log/foreman-proxy" ] && [ ! -d "$base_dir/var/log/foreman" ] && [ ! -d "$base_dir/var/log/foreman-installer" ] && [ ! -d "$base_dir/var/log/foreman-maintain" ] && [ ! -d "$base_dir/var/log/katello-installer" ] || [ ! "$(egrep -ir valkey $base_dir/sos_commands/podman/containers/ $base_dir/etc/containers/systemd 2>/dev/null | head -1)" ]; then
 
 		log "foreman not found"
 		log
@@ -4254,122 +4222,132 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 
 
 
+		if [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
+			log "using jq to extract basic component service info"
+			log "---"
+			CONTAINER_STATUS="$(for i in $(egrep -ir foreman  $base_dir/sos_commands/podman/containers/* | egrep 'Name\":' | egrep -v 'ImageName|                         ' | sort -k 3 | awk -F":" '{print $1}' | uniq); do jq '.[] | select(.Name | contains("foreman")) | .Name, .State, .HostConfig.Ulimits' $i; echo; done)"
+			log "$CONTAINER_STATUS"
+			log "---"
+			log
+		fi
+
 		SERVICE_NAME='foreman'
 		log "// $SERVICE_NAME service status"
 		log "---"
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|mount' | egrep --color=always '^|5:off'"
 		log
-		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+			#log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
+			SERVICE_LIST=$(for i in foreman foreman-proxy; do egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.service -" -A 50 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting'; egrep -v '├|├|└' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep " $i.target -" -A 50 | awk 'f && /target -/{print;exit}/target -/{f=1}f' | head -n -1 | egrep --color=always '^|failed|inactive|activating|deactivating|masked|starting';done)
+			log "$SERVICE_LIST"
 		else
 			log
-			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+			log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 		fi
-		log "---"
-		log
 
-
-		log "// postgres idle processes (foreman)"
-		log "grep ^postgres /ps | grep idle$ | grep \"foreman foreman\" | wc -l"
-		log "---"
-		log_cmd "grep ^postgres $base_dir/ps 2>&1 | grep idle$ | grep \"foreman foreman\" | wc -l"
-		log "---"
-		log
-
-		log "// maintenance mode check"
-		log "egrep 'maintenance.mode' /var/log/foreman-maintain/foreman-maintain.log | tail"
-		#log "zgrep maintenance_mode /var/log/foreman-maintain/foreman-maintain.log* | sort -k2 | tail"
-		log "cat /sos_commands/networking/iptables_-vnxL | sed -n '/FOREMAN_MAINTAIN/,/^$/p'"
-		log "---"
-		log_cmd "egrep 'maintenance.mode' $base_dir/sysmgmt/foreman-maintain.log* | sort -k2 -k3 | tail"
-		#log_cmd "zgrep maintenance_mode $base_dir/var/log/foreman-maintain/foreman-maintain.log* | sort -k2 | tail"
-		log
-		log_cmd "cat $base_dir/sos_commands/networking/iptables_-vnxL | sed -n '/FOREMAN_MAINTAIN/,/^$/p'"
-		log "---"
-		log
-
-		# exclude satellite-specific entries on capsule servers
-		if [ -f "$base_dir/etc/cron.d/foreman-tasks" ] || [ -f "$base_foreman/etc/foreman/settings.yaml" ] || [ -d "$base_foreman/var/log/foreman" ]; then
-
-			log "// foreman tasks cleanup script"
-			log "cat /etc/cron.d/foreman-tasks"
+		if [ "$SATELLITE_CONTAINERIZED" == "FALSE" ]; then
+			log "// postgres idle processes (foreman)"
+			log "grep ^postgres /ps | grep idle$ | grep \"foreman foreman\" | wc -l"
 			log "---"
-			log_cmd "cat $base_dir/etc/cron.d/foreman-tasks"
+			log_cmd "grep ^postgres $base_dir/ps 2>&1 | grep idle$ | grep \"foreman foreman\" | wc -l"
 			log "---"
 			log
 
-			log "// foreman settings"
-			log "cat /etc/foreman/settings.yaml"
+			log "// maintenance mode check"
+			log "egrep 'maintenance.mode' /var/log/foreman-maintain/foreman-maintain.log | tail"
+			#log "zgrep maintenance_mode /var/log/foreman-maintain/foreman-maintain.log* | sort -k2 | tail"
+			log "cat /sos_commands/networking/iptables_-vnxL | sed -n '/FOREMAN_MAINTAIN/,/^$/p'"
 			log "---"
-			log_cmd "cat $base_foreman/etc/foreman/settings.yaml | egrep --color=always '^|journald'"
+			log_cmd "egrep 'maintenance.mode' $base_dir/var/log/foreman-maintain/foreman-maintain** | sort -k2 -k3 | tail"
+			#log_cmd "zgrep maintenance_mode $base_dir/var/log/foreman-maintain/foreman-maintain.log* | sort -k2 | tail"
+			log
+			log_cmd "cat $base_dir/sos_commands/networking/iptables_-vnxL | sed -n '/FOREMAN_MAINTAIN/,/^$/p'"
 			log "---"
 			log
 
-			log "// bulk_load_size settings"
-			log "egrep -ir 'bulk_load_size|foreman_tasks_polling_multiplier' /sos_commands/foreman/foreman_settings_table"
-			log "---"
-			log_cmd "egrep -ir 'bulk_load_size|foreman_tasks_polling_multiplier' $base_foreman/sos_commands/foreman/foreman_settings_table | sort -k3"
-			log "---"
-			log
+			# exclude satellite-specific entries on capsule servers
+			if [ -f "$base_dir/etc/cron.d/foreman-tasks" ] || [ -f "$base_foreman/etc/foreman/settings.yaml" ] || [ -d "$base_foreman/var/log/foreman" ]; then
 
-			log "// Tasks TOP"
-			log "from file /sos_commands/foreman/foreman_tasks_tasks"
-			log "---"
-			#log_cmd "grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks  | cut -d, -f3 | sed 's/^[ \t]*//;s/[ \t]*$//' | sort -k 7 | tail -100 | egrep --color=always '^|paused|running|error|pending|warning|scheduled' | sed s'/  //'g"
-			tasks_top=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | tr ',' '|' | sort -t "|" -k 10 | tail -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep --color=always '^|error|warning|paused'`
-			log "$tasks_top"
-			log "---"
-			log
+				log "// foreman tasks cleanup script"
+				log "cat /etc/cron.d/foreman-tasks"
+				log "---"
+				log_cmd "cat $base_dir/etc/cron.d/foreman-tasks"
+				log "---"
+				log
+
+				log "// foreman settings"
+				log "cat /etc/foreman/settings.yaml"
+				log "---"
+				log_cmd "cat $base_foreman/etc/foreman/settings.yaml | egrep --color=always '^|journald'"
+				log "---"
+				log
+
+				log "// bulk_load_size settings"
+				log "egrep -ir 'bulk_load_size|foreman_tasks_polling_multiplier' /sos_commands/foreman/foreman_settings_table"
+				log "---"
+				log_cmd "egrep -ir 'bulk_load_size|foreman_tasks_polling_multiplier' $base_foreman/sos_commands/foreman/foreman_settings_table | sort -k3"
+				log "---"
+				log
+
+				log "// Tasks TOP"
+				log "from file /sos_commands/foreman/foreman_tasks_tasks"
+				log "---"
+				#log_cmd "grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks  | cut -d, -f3 | sed 's/^[ \t]*//;s/[ \t]*$//' | sort -k 7 | tail -100 | egrep --color=always '^|paused|running|error|pending|warning|scheduled' | sed s'/  //'g"
+				tasks_top=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | tr ',' '|' | sort -t "|" -k 10 | tail -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep --color=always '^|error|warning|paused'`
+				log "$tasks_top"
+				log "---"
+				log
 
 
-			log "// Failed Tasks TOP"
-			log "from file /sos_commands/foreman/foreman_tasks_tasks"
-			log "---"
-#			failed_tasks_top=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep -v "success|running|scheduled" | tr ',' '|' | sort -t "|" -k 10 | head -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//'`
-			failed_tasks_top=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep -v 'success|running|scheduled' | tr ',' '|' | sort -t "|" -k 10 | tail -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep --color=always '^|error|warning|paused|pending'`
-			log "$failed_tasks_top"
-			log "---"
-			log
+				log "// Failed Tasks TOP"
+				log "from file /sos_commands/foreman/foreman_tasks_tasks"
+				log "---"
+	#			failed_tasks_top=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep -v "success|running|scheduled" | tr ',' '|' | sort -t "|" -k 10 | head -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//'`
+				failed_tasks_top=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep -v 'success|running|scheduled' | tr ',' '|' | sort -t "|" -k 10 | tail -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep --color=always '^|error|warning|paused|pending'`
+				log "$failed_tasks_top"
+				log "---"
+				log
 
-			log "// paused foreman tasks"
-			log "grepping foreman_tasks_tasks for paused tasks"
-			log "---"
-#			log_cmd "grep -E '(^                  id|paused)' $base_dir/sos_commands/foreman/foreman_tasks_tasks | sed 's/  //g' | sed -e 's/ |/|/g' | sed -e 's/| /|/g' | sed -e 's/^ //g' | sed -e 's/|/,/g' | tr ',' '|' | sort -t '|' -k 3"
-			tasks_paused=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep paused | tr ',' '|' | sort -t "|" -k 10 | head -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep --color=always '^|error|warning|paused'`
-			log "$tasks_paused"
-			log "---"
-			log
+				log "// paused foreman tasks"
+				log "grepping foreman_tasks_tasks for paused tasks"
+				log "---"
+	#			log_cmd "grep -E '(^                  id|paused)' $base_dir/sos_commands/foreman/foreman_tasks_tasks | sed 's/  //g' | sed -e 's/ |/|/g' | sed -e 's/| /|/g' | sed -e 's/^ //g' | sed -e 's/|/,/g' | tr ',' '|' | sort -t '|' -k 3"
+				tasks_paused=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep paused | tr ',' '|' | sort -t "|" -k 10 | head -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//' | egrep --color=always '^|error|warning|paused'`
+				log "$tasks_paused"
+				log "---"
+				log
 
-			log "// invalid foreman tasks"
-			log "grepping foreman_tasks_tasks for paused tasks"
-			log "---"
-#			log_cmd "grep -E '(^                  id|paused)' $base_dir/sos_commands/foreman/foreman_tasks_tasks | sed 's/  //g' | sed -e 's/ |/|/g' | sed -e 's/| /|/g' | sed -e 's/^ //g' | sed -e 's/|/,/g' | tr ',' '|' | sort -t '|' -k 3"
-			tasks_invalid=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep pending | tr ',' '|' | sort -t "|" -k 10 | egrep stopped | head -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//'`
-			log "$tasks_invalid"
-			log "---"
-			log
-			log "Note:  An invalid task status is the status 'pending|stopped'."
-			log
+				log "// invalid foreman tasks"
+				log "grepping foreman_tasks_tasks for paused tasks"
+				log "---"
+	#			log_cmd "grep -E '(^                  id|paused)' $base_dir/sos_commands/foreman/foreman_tasks_tasks | sed 's/  //g' | sed -e 's/ |/|/g' | sed -e 's/| /|/g' | sed -e 's/^ //g' | sed -e 's/|/,/g' | tr ',' '|' | sort -t '|' -k 3"
+				tasks_invalid=`grep Actions $base_dir/sos_commands/foreman/foreman_tasks_tasks | egrep pending | tr ',' '|' | sort -t "|" -k 10 | egrep stopped | head -50 | awk -F"|" '{print $1, "|", $4, "|", $6, "|", $7, "|", $12}' | sed 's/^[ \t]*//;s/[ \t]*$//'`
+				log "$tasks_invalid"
+				log "---"
+				log
+				log "Note:  An invalid task status is the status 'pending|stopped'."
+				log
 
-			log "// dynflow log errors"
-			log "from directory /var/log/foreman/"
-			log "---"
+				log "// dynflow log errors"
+				log "from directory /var/log/foreman/"
+				log "---"
 
-			MYUUIDS=`egrep 'warning|error' $base_dir/sos_commands/foreman/foreman_tasks_tasks | awk '{print $1}' | tail -1000 | sort -u | tr '\n' '|' | rev | cut -c2- | rev`
-			MYFILELIST=`find -L $base_dir/var/log/foreman -type f -maxdepth 1 | egrep dynflow`
-			DYNFLOW_OUTPUT=$(if [ "$MYFILELIST" ]; then for i in "$MYFILELIST"; do zgrep . $i | egrep "$MYUUIDS" | tail -100; done | sort; fi)
-			log_cmd "echo -e \"$DYNFLOW_OUTPUT\""
-			log "---"
-			log
+				MYUUIDS=`egrep 'warning|error' $base_dir/sos_commands/foreman/foreman_tasks_tasks | awk '{print $1}' | tail -1000 | sort -u | tr '\n' '|' | rev | cut -c2- | rev`
+				MYFILELIST=`find -L $base_dir/var/log/foreman -type f -maxdepth 1 | egrep dynflow`
+				DYNFLOW_OUTPUT=$(if [ "$MYFILELIST" ]; then for i in "$MYFILELIST"; do zgrep . $i | egrep "$MYUUIDS" | tail -100; done | sort; fi)
+				log_cmd "echo -e \"$DYNFLOW_OUTPUT\""
+				log "---"
+				log
 
-			log "// total number of errors found on production.log - TOP 40"
-			log "grep -h \"\[E\" /var/log/foreman/production.log* | awk '{print \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13}' | sort | uniq -c | sort -nr | head -n40"
-			log "---"
-			log_cmd "grep -h \"\[E\" $base_dir/sysmgmt/production.log | awk '{print \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13}' | sort | uniq -c | sort -nr | head -n40"
-			log "---"
-			log
+				log "// total number of errors found on production.log - TOP 40"
+				log "grep -h \"\[E\" /var/log/foreman/production.log* | awk '{print \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13}' | sort | uniq -c | sort -nr | head -n40"
+				log "---"
+				log_cmd "grep -h \"\[E\" $base_dir/var/log/foreman/production* | awk '{print \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13}' | sort | uniq -c | sort -nr | head -n40"
+				log "---"
+				log
 
-		fi
+			fi
+		fi # if [ "$SATELLITE_CONTAINERIZED" == "FALSE" ]; then
 
 	fi
 fi
@@ -4419,7 +4397,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 	log_tee "## dynflow"
 	log
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep dynflow`" ] && [ ! "`egrep -i dynflow $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/sos_commands/foreman/foreman_tasks_tasks 2>/dev/null | head -1`" ] && [ ! -f "$base_dir/etc/sysconfig/dynflowd" ] && [ ! -f $base_dir/etc/foreman/dynflow/worker.yml ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep dynflow`" ] && [ ! "`egrep -i dynflow $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/sos_commands/foreman/foreman_tasks_tasks 2>/dev/null | head -1`" ] && [ ! -f "$base_dir/etc/sysconfig/dynflowd" ] && [ ! -f $base_dir/etc/foreman/dynflow/worker.yml ]; then
 
 		log "dynflow not found"
 		log
@@ -4438,14 +4416,22 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log "---"
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
-		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED|x2a.service'"
-			SERVICE_NAME='smart_proxy_dynflow_core'
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED|x2a.service'"
+#		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
+#			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED|x2a.service'"
+#			SERVICE_NAME='smart_proxy_dynflow_core'
+#			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED|x2a.service'"
+#		else
+#			log
+#			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+#		fi
+
+		if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+			log_cmd "egrep ' $SERVICE_NAME*.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
 		else
 			log
-			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+			log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 		fi
+
 		log
 		log "---"
 		log "Note:  The service 'dynflow-sidekiq@\x2a.service' appears to be erroneous and can cause problems with large remote execution jobs."
@@ -4505,64 +4491,6 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 			log
 		fi
 
-
-		#	log "didn't find config file sos_report/etc/sysconfig/foreman-tasks for 6.3 and below."
-		#	log
-
-		#fi
-
-		#log "// 6.4 through 6.7"
-		#log
-
-		#if [ -f "$base_dir/etc/sysconfig/dynflowd" ]; then
-
-		#	if [ $(egrep EXECUTORS_COUNT $base_dir/etc/sysconfig/foreman-tasks) = "" ]; then
-		#		nop = 1;
-		#	else
-		#		log "// dynflow optimizations (only used before 6.8)"
-		#		log "egrep \"EXECUTORS_COUNT|MALLOC_ARENA_MAX\" /etc/sysconfig/foreman-tasks"
-		#		log "---"
-		#		log_cmd "egrep \"EXECUTORS_COUNT|MALLOC_ARENA_MAX\" $base_dir/etc/sysconfig/foreman-tasks"
-		#		log
-		#		log "Note:  For Satellite servers older than 6.8, EXECUTORS_COUNT=2 is recommended for 32 Gb of RAM, and EXECUTORS_COUNT=3 is recommended for 65+ Gb of RAM."
-		#		log
-		#		log "---"
-		#		log
-		#	fi
-
-
-		#	log "// number of running dynflow executors (pre-6.8)"
-		#	log "grep dynflow_executor\$ /ps"
-		#	log "---"
-		#	log_cmd "grep dynflow_executor\$ $base_dir/ps 2>&1"
-		#	log "---"
-		#	log
-
-		#	if [ $(grep 'EXECUTOR_MEMORY_LIMIT\|EXECUTOR_MEMORY_MONITOR_DELAY\|EXECUTOR_MEMORY_MONITOR_INTERVAL' $base_dir/etc/sysconfig/dynflowd) = "" ]; then
-		#		nop = 1;
-		#	else
-		#		log "// foreman-tasks/dynflow configuration"
-		#		log "grep 'EXECUTOR_MEMORY_LIMIT\|EXECUTOR_MEMORY_MONITOR_DELAY\|EXECUTOR_MEMORY_MONITOR_INTERVAL' /etc/sysconfig/dynflowd"
-		#		log "---"
-		#		log_cmd "grep 'EXECUTOR_MEMORY_LIMIT\|EXECUTOR_MEMORY_MONITOR_DELAY\|EXECUTOR_MEMORY_MONITOR_INTERVAL' $base_dir/etc/sysconfig/dynflowd"
-		#		log "---"
-		#		log
-		#		log "Notes:"
-		#		log "    EXECUTOR_MEMORY_LIMIT defines the amount of memory that a single dynFlow executor process can consume before the executor is recycled."
-		#		log
-		#		log "    EXECUTOR_MEMORY_MONITOR_DELAY defines when the first polling attempt to check the executor memory is made after the initialization of the executor."
-		#		log
-		#		log "    EXECUTOR_MEMORY_MONITOR_INTERVAL defines how frequently the memory usage of executor is polled."
-		#		log
-		#	fi
-
-		#else
-
-		#	log "6.4-6.7 config file sos_report/etc/sysconfig/dynflowd not found"
-		#	log
-
-		#fi
-
 		log "// 6.8 or higher"
 		log
 
@@ -4599,12 +4527,12 @@ fi
 
 if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	export GREP_COLORS='ms=01;32'
-	log_cmd "echo '## redis' | grep --color=always \#"
-	echo '## redis' | grep --color=always \#
+	log_cmd "echo '## redis (removed in 6.20)' | grep --color=always \#"
+	echo '## redis (removed in 6.20)' | grep --color=always \#
 	export GREP_COLORS='ms=01;31'
 	log
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep redis`" ] && [ ! "`egrep -i redis $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep redis`" ] && [ ! "`egrep -i redis $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 		log "redis not found"
 		log
@@ -4626,9 +4554,14 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 		log "---"
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|\-sentinel' | egrep --color=always '^|5:off'"
 		log
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED' | sed -n '/\.service -/,/\.service -/p' | head -n -1"
-		SERVICE_NAME='rh-redis5-redis'
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+
+		if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+			log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
+			log_cmd "egrep ' rh-redis5-redis.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
+		else
+			log
+			log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
+		fi
 		log "---"
 		log
 
@@ -4689,6 +4622,38 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	fi
 fi
 
+if [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
+	export GREP_COLORS='ms=01;32'
+	log_cmd "echo '## valkey' | grep --color=always \#"
+	echo '## valkey' | grep --color=always \#
+	export GREP_COLORS='ms=01;31'
+	log
+
+	if [ ! "$(egrep -ir valkey $base_dir/sos_commands/podman/containers/ $base_dir/etc/containers/systemd 2>/dev/null | head -1)" ]; then
+
+		log "valkey not found"
+		log
+
+
+	else
+
+		log "Valkey replaces Redis in Red Hat Enterprise version 10, and therefore also in Satellite 6.20."
+		log
+
+		log "Redis is an open source (BSD licensed), in-memory data structure store used as a database, cache, message broker, and streaming engine. Redis provides data structures such as strings, hashes, lists, sets, sorted sets with range queries, bitmaps, hyperloglogs, geospatial indexes, and streams. Redis has built-in replication, Lua scripting, LRU eviction, transactions, and different levels of on-disk persistence, and provides high availability via Redis Sentinel and automatic partitioning with Redis Cluster."
+		log
+
+
+		log "using jq to extract basic component service info"
+		log "---"
+		CONTAINER_STATUS="$(for i in $(egrep -ir valkey  $base_dir/sos_commands/podman/containers/ | egrep Name | awk -F":" '{print $1}' | sort -u); do jq '.[] | select(.Name == "valkey") | .Name, .State, .HostConfig.Ulimits' $i; echo; done)"
+		log "$CONTAINER_STATUS"
+		log "---"
+		log
+
+	fi
+fi
+
 
 if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 	export GREP_COLORS='ms=01;32'
@@ -4737,9 +4702,9 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 		log
 
 		log "// foreman production.log mentions:"
-		log "egrep -i ansible /sysmgmt/production.log"
+		log "egrep -i ansible /var/log/foreman/production*"
 		log "---"
-		log_cmd "egrep -i ansible $base_dir/sysmgmt/production.log | tail -100"
+		log_cmd "egrep -i ansible $base_dir/var/log/foreman/production* | tail -100"
 		log "---"
 		log
 
@@ -4890,11 +4855,18 @@ if [ -e "$base_dir/etc/foreman-installer/scenarios.d/satellite-answers.yaml" ] |
 	log "---"
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|mount' | egrep --color=always '^|5:off'"
 	log
+#	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+#		log_cmd "egrep \"^\* $SERVICE_NAME.service\" $base_dir/sos_commands/systemd/systemctl_status_--all -A 10 | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#	else
+#		log
+#		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+#	fi
+
 	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
-		log_cmd "egrep \"^\* $SERVICE_NAME.service\" $base_dir/sos_commands/systemd/systemctl_status_--all -A 10 | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
 	else
 		log
-		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 	fi
 	log "---"
 	log
@@ -4952,7 +4924,7 @@ log_cmd "echo '## named (bind)' | grep --color=always \#"
 echo '## named (bind)' | grep --color=always \#
 export GREP_COLORS='ms=01;31'
 
-if [ ! "`egrep '^\* named' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status`" ] && [ ! -f "$base_dir/etc/zones.conf" ] && [ ! -f "$base_dir/etc/named.conf" ] && [ "`egrep ^named $base_dir/chkconfig`" == '' ]; then
+if [ ! "`egrep '^\* named' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status`" ] && [ ! -f "$base_dir/etc/zones.conf" ] && [ ! -f "$base_dir/etc/named.conf" ] && [ "`egrep ^named $base_dir/chkconfig`" == '' ]; then
 
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
@@ -4984,11 +4956,18 @@ else
 	log "---"
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
-	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
+#		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#	else
+#		log
+#		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+#	fi
+
+	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+		log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
 	else
 		log
-		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 	fi
 	log "---"
 	log
@@ -5025,7 +5004,7 @@ log_cmd "echo '## dhcpd' | grep --color=always \#"
 echo '## dhcpd' | grep --color=always \#
 export GREP_COLORS='ms=01;31'
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep dhcpd`" ] && [ ! -f "$base_dir/etc/dhcp/dhcpd.conf" ] && [ "`egrep ^dhcpd $base_dir/chkconfig`" == '' ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep dhcpd`" ] && [ ! -f "$base_dir/etc/dhcp/dhcpd.conf" ] && [ "`egrep ^dhcpd $base_dir/chkconfig`" == '' ]; then
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
@@ -5045,11 +5024,18 @@ else
 	log "---"
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
-	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
+#		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#	else
+#		log
+#		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+#	fi
+
+	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+		log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
 	else
 		log
-		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 	fi
 	log "---"
 	log
@@ -5096,7 +5082,7 @@ fi
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -5111,11 +5097,18 @@ fi
 		log "---"
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
-		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
+#			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#		else
+#			log
+#			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+#		fi
+
+		if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+			log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
 		else
 			log
-			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+			log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 		fi
 		log "---"
 		log "Note:  The command line assistant is part of the Lightspeed/Insights ecosystem.  It's a command line-driven AI agent, and it can connect through either Red Hat Satellite or directly to Red Hat."
@@ -5123,6 +5116,13 @@ fi
 		log
 
 	fi
+
+	log "// base_url defined in insights-client.conf file:"
+	log "grep base_url /etc/insights-client/insights-client.conf"
+	log "---"
+	log_cmd "grep base_url $base_dir/etc/insights-client/insights-client.conf"
+	log "---"
+	log
 
 	log "// Insights Proxy"
 	log "grep proxy /etc/insights-client/insights-client.conf"
@@ -5134,20 +5134,20 @@ fi
 	log "// insights client facts"
 	log "contents of file /etc/rhsm/facts/insights-client.facts"
 	log "---"
-	log_cmd "python -m json.tool $base_dir/etc/rhsm/facts/insights-client.facts | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME'"
+	log_cmd "python -m json.tool $base_dir/etc/rhsm/facts/insights-client.facts | GREP_COLORS='ms=01;33' egrep --color=always '^|$HOSTNAME|false'"
 	log "---"
 	log
 
-	log "// insights obfuscating facts?"
-	log "check subscription-manager_facts"
+	log "// is insights obfuscating facts?"
+	log "check insights-client.conf and subscription-manager_facts"
 	log "---"
-	log_cmd "egrep -ir 'obfuscate' $base_dir/sos_commands/subscription_manager/subscription-manager_facts | GREP_COLORS='ms=01;33' egrep --color=always -i '^|false' | egrep --color=always -i '^|true'"
+	log_cmd "egrep -ir 'obfuscate' $base_dir/etc/insights-client/insights-client.conf $base_dir/sos_commands/subscription_manager/subscription-manager_facts | egrep -v '#' | GREP_COLORS='ms=01;33' egrep --color=always -i '^|false' | egrep --color=always -i '^|true'"
 	log "---"
 	log
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ]; then
 
-		log "// Satellite obfuscating facts?"
+		log "// is Satellite obfuscating facts?"
 		log "check foreman_settings_table"
 		log "---"
 		log_cmd "egrep -ir 'obfuscate|exclude_installed_packages' $base_dir/sos_commands/foreman/foreman_settings_table | GREP_COLORS='ms=01;33' egrep --color=always -i '^|false' | egrep --color=always -i '^|true'"
@@ -5216,7 +5216,7 @@ export GREP_COLORS='ms=01;31'
 log "The virt-who agent interrogates the hypervisor infrastructure and provides the host/guest mapping to the subscription service. It uses read-only commands to gather the host/guest associations for the subscription services. This way, the guest subscriptions offered by a subscription can be unlocked and available for the guests to use."
 log
 
-if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep virt-who`" ] || [ "`egrep -i 'virt-who' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/var/log/rhsm/rhsm.log 2>/dev/null | head -1`" ] || [ -f "$base_dir/etc/sysconfig/virt-who" ] || [ -d "$base_dir/etc/virt-who.d" ] || [ "$(ls $base_dir/var/log/httpd/foreman-ssl_access_ssl.log &>/dev/null && egrep cmd=virt-who $base_dir/var/log/httpd/foreman-ssl_access_ssl.log 2>/dev/null | head -1)" ]; then
+if [ "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep virt-who`" ] || [ "`egrep -i 'virt-who' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/var/log/rhsm/rhsm.log 2>/dev/null | head -1`" ] || [ -f "$base_dir/etc/sysconfig/virt-who" ] || [ -d "$base_dir/etc/virt-who.d" ] || [ "$(ls $base_dir/var/log/httpd/foreman-ssl_access_ssl.log &>/dev/null && egrep cmd=virt-who $base_dir/var/log/httpd/foreman-ssl_access_ssl.log 2>/dev/null | head -1)" ]; then
 
     SERVICE_NAME='virt-who'
     log "// $SERVICE_NAME service status"
@@ -5226,11 +5226,18 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
     #if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
     #if [ -e "$base_dir/sos_commands/systemd/systemctl_status_--all" ]; then
             #log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep '^\* $SERVICE_NAME*.service -' -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
-            log_cmd "egrep \"$SERVICE_NAME*.service -\" $base_dir/sos_commands/systemd/systemctl_status_--all -A 20 | sed -n \"/$SERVICE_NAME/,/ - /p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#            log_cmd "egrep \"$SERVICE_NAME*.service -\" $base_dir/sos_commands/systemd/systemctl_status_--all -A 20 | sed -n \"/$SERVICE_NAME/,/ - /p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
     #else
     #       log
     #       log_cmd "egrep $SERVICE_NAME $base_dir/ps"
     #fi
+
+	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+		log_cmd "egrep ' $SERVICE_NAME.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
+	else
+		log
+		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
+	fi
     log "---"
     log
 
@@ -5323,7 +5330,7 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
 
 	log "// virt-who errors in messages log and journalctl"
 	log "---"
-	log_cmd "egrep -hi virt-who $base_dir/sysmgmt/{journal.log,messages} | egrep -i 'fail|error| fault'"
+	log_cmd "egrep -hi virt-who $base_dir/sos_commands/logs/journalctl_--no-pager_--catalog_--boot $base_dir/var/log/messages| egrep -i 'fail|error| fault'"
 	log "---"
 	log
 
@@ -5372,7 +5379,7 @@ else
 fi
 
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep tomcat`" ] && [ ! "`egrep -i 'tomcat|pki-servlet-engine|idm-jss|idm-tomcat' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/var/log/tomcat" ] && [ ! -d "$base_dir/var/log/tomcat6" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep tomcat`" ] && [ ! "`egrep -i 'tomcat|pki-servlet-engine|idm-jss|idm-tomcat' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/var/log/tomcat" ] && [ ! -d "$base_dir/var/log/tomcat6" ]; then
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$SPACEWALK_INSTALLED" == "TRUE" ]; then
 
@@ -5431,11 +5438,17 @@ else
 	log "---"
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
-	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+#	else
+#		log
+#		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+#	fi
+
+	if [ -e $base_dir/sos_commands/systemd/systemctl_status_--all ]; then
+		log_cmd "egrep ' $SERVICE_NAME*.service -' $base_dir/sos_commands/systemd/systemctl_status_--all -A 100 | awk 'f && /service -/{print;exit}/service -/{f=1}f' | egrep -v '└|├' | head -n -1"
 	else
 		log
-		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+		log_cmd "egrep '$SERVICE_NAME|postmaster' $base_dir/ps"
 	fi
 	log "---"
 	log
@@ -5488,10 +5501,12 @@ fi
 
 if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 
-	export GREP_COLORS='ms=01;32'
-	log_cmd "echo '## candlepin' | grep --color=always \#"
-	echo '## candlepin' | grep --color=always \#
-	export GREP_COLORS='ms=01;31'
+	#export GREP_COLORS='ms=01;32'
+#	log_cmd "echo '## candlepin' | grep --color=always \#"
+#	echo '## candlepin' | grep --color=always \#
+	#export GREP_COLORS='ms=01;31'
+
+	log_tee "## candlepin"
 
 	if [ ! "`egrep -i candlepin \"$base_dir/sos_commands/foreman/hammer_ping\" \"$base_dir/installed-rpms\" \"$base_dir/ps\" 2>/dev/null | head -1`" ] && [ ! -d $base_dir/sos_commands/candlepin ]; then
 
@@ -5597,13 +5612,16 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 		log "---"
 		log
 
-		log "// cpdb"
-		gunzip $(find $base_foreman/var/log/candlepin | egrep cpdb.log | egrep gz$ | sort | head -1) 2>/dev/null
-		log "cat /var/log/candlepin/cpdb.log"
-		log "---"
-		log_cmd "cat $base_foreman/var/log/candlepin/cpdb.log | tail -100"
-		log "---"
-		log
+
+		if [ -e $base_foreman/var/log/candlepin/cpdb.log ]; then
+			log "// cpdb (before Satellite 6.10)"
+			gunzip $(find $base_foreman/var/log/candlepin | egrep cpdb.log | egrep gz$ | sort | head -1) 2>/dev/null
+			log "cat /var/log/candlepin/cpdb.log"
+			log "---"
+			log_cmd "cat $base_foreman/var/log/candlepin/cpdb.log | tail -100"
+			log "---"
+			log
+		fi
 
 	fi
 fi
@@ -5619,7 +5637,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 	log
 
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep mongod`" ] && [ ! "`egrep -i mongod $base_dir/chkconfig $base_dir/sos_commands/rpm/sh_-c_rpm_--nodigest_-qa_--qf_NAME_-_VERSION_-_RELEASE_._ARCH_INSTALLTIME_date_awk_-F_printf_-59s_s_n_1_2_sort_-V $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/etc/mongodb" ] && [ ! -d "$base_dir/var/log/mongodb" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep mongod`" ] && [ ! "`egrep -i mongod $base_dir/chkconfig $base_dir/sos_commands/rpm/sh_-c_rpm_--nodigest_-qa_--qf_NAME_-_VERSION_-_RELEASE_._ARCH_INSTALLTIME_date_awk_-F_printf_-59s_s_n_1_2_sort_-V $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] && [ ! -d "$base_dir/etc/mongodb" ] && [ ! -d "$base_dir/var/log/mongodb" ]; then
 
 		log "mongodb not found"
 		log
@@ -5638,9 +5656,9 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|mongos' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 			SERVICE_NAME='rh-mongodb34-mongod'
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep -v 'pulp_database.units_rpm|pulp_database.units_erratum' | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep -v 'pulp_database.units_rpm|pulp_database.units_erratum' | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -5703,7 +5721,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log "// mongodb errors in messages file (last 50)"
 		log "grep messages files for errors"
 		log "---"
-		log_cmd "egrep -i ERROR $base_dir/sysmgmt/messages.mongo | egrep mongod |  egrep -v 'succeeded|dynflow-sidekiq|pulp_database.units_rpm|filebeat|goferd|pulp_database.consumer_unit_profiles|auditbeat|command pulp_database' | uniq | tail -50 | cut -c -10240"
+		log_cmd "egrep -i ERROR $base_dir/var/log/messages.mongo | egrep mongod |  egrep -v 'succeeded|dynflow-sidekiq|pulp_database.units_rpm|filebeat|goferd|pulp_database.consumer_unit_profiles|auditbeat|command pulp_database' | uniq | tail -50 | cut -c -10240"
 		log "---"
 		log
 
@@ -5713,7 +5731,7 @@ fi
 
 
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep pulp`" ] && [ ! "`egrep -i 'pulp|pulpcore_client' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep pulp`" ] && [ ! "`egrep -i 'pulp|pulpcore_client' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] || [ ! "$(egrep -ir valkey $base_dir/sos_commands/podman/containers/ $base_dir/etc/containers/systemd 2>/dev/null | head -1)" ]; then
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 
@@ -5763,116 +5781,127 @@ else
 	log
 
 
-	SERVICE_NAME='pulp'
-	log "// $SERVICE_NAME service status"
-	log "---"
-	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|mount' | egrep --color=always -i '^|5:off'"
-	log
-	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep '^\* pulp' $base_dir/sysmgmt/services.txt -A 20"
+	if [ "$SATELLITE_CONTAINERIZED" == "TRUE" ]; then
+		log "using jq to extract basic component service info"
+		log "---"
+		CONTAINER_STATUS="$(for i in $(egrep -ir pulp  $base_dir/sos_commands/podman/containers/* | egrep 'Name\":' | egrep -v 'ImageName|                         ' | sort -k 3 | awk -F":" '{print $1}'); do jq '.[] | select(.Name | contains("pulp")) | .Name, .State, .HostConfig.Ulimits' $i; echo; done)"
+		log "$CONTAINER_STATUS"
+		log "---"
+		log
 	else
-		log
-		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
-	fi
-	log "---"
-	log
-
-	log "// gunicorn processes"
-	log "egrep gunicorn /ps"
-	log "---"
-	log_cmd "egrep gunicorn $base_dir/ps"
-	log "---"
-	log
-
-	log "// resource_manager status"
-	log "from output of qpid-stat_-q_--ssl-certificate"
-	log "---"
-	log_cmd "egrep -h 'resource_manager|\=|bytesIn|AuthenticationFailure|ConnectionError' $base_dir/sos_commands/katello/qpid-stat_-q_--ssl-certificate | egrep -v '0     0      0       0      0        0'"
-	log "---"
-	log
-
-	log "// premigration batch size (for 6.10 upgrades)"
-	log "egrep PULP_CONTENT_PREMIGRATION_BATCH_SIZE /etc/systemd/system/pulpcore-worker@.service.d/settings.conf"
-	log "---"
-	log_cmd "egrep PULP_CONTENT_PREMIGRATION_BATCH_SIZE $base_dir/etc/systemd/system/pulpcore-worker@.service.d/settings.conf"
-	log "---"
-	log
-
-	log "// pulp worker timeout"
-	log "egrep ^worker_timeout /etc/pulp/server.conf"
-	log "---"
-	log_cmd "egrep ^worker_timeout $base_dir/etc/pulp/server.conf"
-	log "---"
-	log
-
-	log "// pulp_workers configuration"
-	log "egrep '^PULP_MAX_TASKS_PER_CHILD\|^PULP_CONCURRENCY|pulpcore_worker_count' /etc/default/pulp_workers /etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml}"
-	log "---"
-	log_cmd "egrep '^PULP_MAX_TASKS_PER_CHILD\|^PULP_CONCURRENCY|pulpcore_worker_count' $base_dir/etc/default/pulp_workers $base_dir/etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml}"
-	log "---"
-	log
-
-	log "// number of CPUs"
-	log "grep processor /proc/cpuinfo | wc -l"
-	log "---"
-	log_cmd "if [ -f $base_dir/sos_commands/processor/lscpu ]; then egrep '^CPU\(s\):' $base_dir/sos_commands/processor/lscpu; elif [ -f $base_dir/proc/cpuinfo ]; then grep processor $base_dir/proc/cpuinfo | wc -l; elif [ -f $base_dir/procs ]; then cat $base_dir/procs; fi"
-	log "---"
-	log
-
-	log "// max-requests setting for pulpcore-api service"
-	log "egrep 'max-requests' /etc/systemd/system/pulpcore-api.service"
-	log "---"
-	log_cmd "egrep 'max-requests' $base_dir/etc/systemd/system/pulpcore-api.service"
-	log "---"
-	log
-
-	if [ -e "$base_dir/etc/systemd/system/pulpcore-content.service" ]; then
-		log "// pulpcore-content limits"
-		log "egrep -i '^|LimitNOFILE' /etc/systemd/system/pulpcore-content.service"
+		SERVICE_NAME='pulp'
+		log "// $SERVICE_NAME service status"
 		log "---"
-		log_cmd "GREP_COLORS='ms=01;33' egrep -i --color=always '^|LimitNOFILE' $base_dir/etc/systemd/system/pulpcore-content.service"
+		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket|mount' | egrep --color=always -i '^|5:off'"
 		log
+		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
+			log_cmd "egrep '^\* pulp' $base_dir/sos_commands/systemd/systemctl_status_--all -A 20"
+		else
+			log
+			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
+		fi
 		log "---"
-		log
-		log "  Note:  A LimitNOFILE value of 10000 is recommended for Satellite or capsule version 6.18.0 or 6.18.1."
-		log
-		log "  Then run these commands:"
-		log "    # systemctl daemon-reload"
-		log "    # systemctl restart pulpcore-content"
 		log
 	fi
 
-	log "// pulp squid port"
-	log "egrep pulp -A 1 /etc/squid/squid.conf"
-	log "---"
-	export GREP_COLORS='ms=01;33'
-	log_cmd "egrep pulp -A 1 $base_dir/etc/squid/squid.conf | egrep '^$|http_port|3128|accel|defaultsite=|127.0.0.1|\:8751' --color=ALWAYS"
-	export GREP_COLORS='ms=01;31'
-	log "---"
-	log
+	if [ "$SATELLITE_CONTAINERIZED" == "FALSE" ]; then
+		log "// gunicorn processes"
+		log "egrep gunicorn /ps"
+		log "---"
+		log_cmd "egrep gunicorn $base_dir/ps"
+		log "---"
+		log
 
-	log "// unfinished pulp tasks"
-	log "grep -E '(\"finish_time\" : null|\"start_time\"|\"state\"|\"pulp:|^})' /sos_commands/pulp/pulp-running_tasks"
-	log "---"
-	log_cmd "grep '\"task_id\"' $base_dir/sos_commands/pulp/pulp-running_tasks | wc -l"
-	log "---"
-	log
-	log_cmd "grep -E '(\"finish_time\" : null|\"start_time\"|\"state\"|\"pulp:|^})' $base_dir/sos_commands/pulp/pulp-running_tasks | uniq"
-	log "---"
-	log
+		log "// resource_manager status"
+		log "from output of qpid-stat_-q_--ssl-certificate"
+		log "---"
+		log_cmd "egrep -h 'resource_manager|\=|bytesIn|AuthenticationFailure|ConnectionError' $base_dir/sos_commands/katello/qpid-stat_-q_--ssl-certificate | egrep -v '0     0      0       0      0        0'"
+		log "---"
+		log
 
-	log "// migration errors"
-	log "egrep pulp_2to3_migration /sos_commands/foreman/foreman-maintain_service_status"
-	log "---"
-	log_cmd "egrep pulp_2to3_migration $base_dir/sos_commands/foreman/foreman-maintain_service_status | tail -100"
-	log "---"
-	log
+		log "// premigration batch size (for 6.10 upgrades)"
+		log "egrep PULP_CONTENT_PREMIGRATION_BATCH_SIZE /etc/systemd/system/pulpcore-worker@.service.d/settings.conf"
+		log "---"
+		log_cmd "egrep PULP_CONTENT_PREMIGRATION_BATCH_SIZE $base_dir/etc/systemd/system/pulpcore-worker@.service.d/settings.conf"
+		log "---"
+		log
+
+		log "// pulp worker timeout"
+		log "egrep ^worker_timeout /etc/pulp/server.conf"
+		log "---"
+		log_cmd "egrep ^worker_timeout $base_dir/etc/pulp/server.conf"
+		log "---"
+		log
+
+		log "// pulp_workers configuration"
+		log "egrep '^PULP_MAX_TASKS_PER_CHILD\|^PULP_CONCURRENCY|pulpcore_worker_count' /etc/default/pulp_workers /etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml}"
+		log "---"
+		log_cmd "egrep '^PULP_MAX_TASKS_PER_CHILD\|^PULP_CONCURRENCY|pulpcore_worker_count' $base_dir/etc/default/pulp_workers $base_dir/etc/foreman-installer/scenarios.d/{satellite-answers.yaml,capsule-answers.yaml}"
+		log "---"
+		log
+
+		log "// number of CPUs"
+		log "grep processor /proc/cpuinfo | wc -l"
+		log "---"
+		log_cmd "if [ -f $base_dir/sos_commands/processor/lscpu ]; then egrep '^CPU\(s\):' $base_dir/sos_commands/processor/lscpu; elif [ -f $base_dir/proc/cpuinfo ]; then grep processor $base_dir/proc/cpuinfo | wc -l; elif [ -f $base_dir/procs ]; then cat $base_dir/procs; fi"
+		log "---"
+		log
+
+		log "// max-requests setting for pulpcore-api service"
+		log "egrep 'max-requests' /etc/systemd/system/pulpcore-api.service"
+		log "---"
+		log_cmd "egrep 'max-requests' $base_dir/etc/systemd/system/pulpcore-api.service"
+		log "---"
+		log
+
+		if [ -e "$base_dir/etc/systemd/system/pulpcore-content.service" ]; then
+			log "// pulpcore-content limits"
+			log "egrep -i '^|LimitNOFILE' /etc/systemd/system/pulpcore-content.service"
+			log "---"
+			log_cmd "GREP_COLORS='ms=01;33' egrep -i --color=always '^|LimitNOFILE' $base_dir/etc/systemd/system/pulpcore-content.service"
+			log
+			log "---"
+			log
+			log "  Note:  A LimitNOFILE value of 10000 is recommended for Satellite or capsule version 6.18.0 or 6.18.1."
+			log
+			log "  Then run these commands:"
+			log "    # systemctl daemon-reload"
+			log "    # systemctl restart pulpcore-content"
+			log
+		fi
+
+		log "// pulp squid port"
+		log "egrep pulp -A 1 /etc/squid/squid.conf"
+		log "---"
+		export GREP_COLORS='ms=01;33'
+		log_cmd "egrep pulp -A 1 $base_dir/etc/squid/squid.conf | egrep '^$|http_port|3128|accel|defaultsite=|127.0.0.1|\:8751' --color=ALWAYS"
+		export GREP_COLORS='ms=01;31'
+		log "---"
+		log
+
+		log "// unfinished pulp tasks"
+		log "grep -E '(\"finish_time\" : null|\"start_time\"|\"state\"|\"pulp:|^})' /sos_commands/pulp/pulp-running_tasks"
+		log "---"
+		log_cmd "grep '\"task_id\"' $base_dir/sos_commands/pulp/pulp-running_tasks | wc -l"
+		log "---"
+		log
+		log_cmd "grep -E '(\"finish_time\" : null|\"start_time\"|\"state\"|\"pulp:|^})' $base_dir/sos_commands/pulp/pulp-running_tasks | uniq"
+		log "---"
+		log
+
+		log "// migration errors"
+		log "egrep pulp_2to3_migration /sos_commands/foreman/foreman-maintain_service_status"
+		log "---"
+		log_cmd "egrep pulp_2to3_migration $base_dir/sos_commands/foreman/foreman-maintain_service_status | tail -100"
+		log "---"
+		log
+	fi
 
 fi
 
 
 
-if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep squid`" ] && [ ! "`egrep -i squid $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep squid`" ] && [ ! "`egrep -i squid $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 	if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 
@@ -5908,7 +5937,7 @@ else
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -5949,7 +5978,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 	export GREP_COLORS='ms=01;31'
 	log
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep celery`" ] && [ ! "`egrep -i celery $base_dir/installed-rpms 2>/dev/null | head -1`" ] && [ ! "`egrep -i celerybeat $base_dir/chkconfig 2>/dev/null | head -1`" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep celery`" ] && [ ! "`egrep -i celery $base_dir/installed-rpms 2>/dev/null | head -1`" ] && [ ! "`egrep -i celerybeat $base_dir/chkconfig 2>/dev/null | head -1`" ]; then
 
 		log "celery not found"
 		log
@@ -5968,9 +5997,9 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 			SERVICE_NAME='pulp_celerybeat'
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -5995,7 +6024,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ] || [
 		log "// celery errors"
 		log "egrep celery /var/log/messages | egrep ERROR"
 		log "---"
-		log_cmd "egrep celery $base_dir/sysmgmt/messages | egrep ERROR | tail -100"
+		log_cmd "egrep celery $base_dir/var/log/messages | egrep ERROR | tail -100"
 		log "---"
 		log
 
@@ -6009,7 +6038,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 	export GREP_COLORS='ms=01;31'
 	log
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep qpidd`" ] && [ ! "`egrep -i 'qpidd' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/sos_commands/qpid/ls_-lanR_.var.lib.qpidd $base_dir/etc/qpid/qpidd.conf 2>/dev/null | head -1`" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep qpidd`" ] && [ ! "`egrep -i 'qpidd' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps $base_dir/sos_commands/qpid/ls_-lanR_.var.lib.qpidd $base_dir/etc/qpid/qpidd.conf 2>/dev/null | head -1`" ]; then
 
 		log "qpidd not found"
 		log
@@ -6040,7 +6069,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6121,7 +6150,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 	export GREP_COLORS='ms=01;31'
 	log
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep qdrouterd`" ] && [ ! "`egrep -i 'qdrouterd' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep qdrouterd`" ] && [ ! "`egrep -i 'qdrouterd' $base_dir/chkconfig $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 		log "qdrouterd not found"
 		log
@@ -6145,7 +6174,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6180,7 +6209,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 		log "The mosquitto service uses MQTT as its messaging protocol, and is intended to replace qpidd and qdrouterd as katello-agent and goferd are replaced by yggdrasild on the host side."
 		log
 
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep mosquitto`" ] && [ ! "`egrep -i 'mosquitto' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -e "$base_dir/etc/mosquitto" ] && [ ! "$(egrep mqtt $base_dir/etc/foreman-proxy/settings.d/remote_execution_ssh.yml)" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep mosquitto`" ] && [ ! "`egrep -i 'mosquitto' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -e "$base_dir/etc/mosquitto" ] && [ ! "$(egrep mqtt $base_dir/etc/foreman-proxy/settings.d/remote_execution_ssh.yml)" ]; then
 
 		log "mosquitto not found"
 		log
@@ -6193,7 +6222,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6228,11 +6257,11 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] || [ "$CAPSULE_SERVER" == "TRUE" ]; then
 fi
 
 
-if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep 'goferd|yggdrasild'`" ] || [ "`egrep -i 'goferd' $base_dir/chkconfig`" ] || [ "`egrep -i '^katello-agent|^gofer|^katello-host|^katello-pull-transport-migrate|^yggdrasil' $base_dir/installed-rpms`" ]; then
+if [ "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep 'goferd|yggdrasild'`" ] || [ "`egrep -i 'goferd' $base_dir/chkconfig`" ] || [ "`egrep -i '^katello-agent|^gofer|^katello-host|^katello-pull-transport-migrate|^yggdrasil' $base_dir/installed-rpms`" ]; then
 
-	export GREP_COLORS='ms=01;32'
-	log_cmd "echo '## goferd and katello-agent' | grep --color=always \#"
-	echo '## goferd and katello-agent' | grep --color=always \#
+	export GREP_COLORS='ms=01;31'
+	log_cmd "echo '## goferd, katello-agent and yggdrasil' | grep --color=always \#"
+	echo '## goferd, katello-agent and yggdrasil' | grep --color=always \#
 	export GREP_COLORS='ms=01;31'
 	log
 
@@ -6272,7 +6301,7 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep 'goferd|yggdrasild'`" 
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6286,7 +6315,7 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep 'goferd|yggdrasild'`" 
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6312,7 +6341,7 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt | egrep 'goferd|yggdrasild'`" 
 	log "grep messages files for errors"
 	log "---"
 	#{ for mylog in `ls -rt $base_dir/var/log/messages* 2>/dev/null`; do zcat $mylog 2>/dev/null || cat $mylog; done; } | egrep 'ERROR|WARNING' | grep 'goferd:' | tail -100 &>> $FOREMAN_REPORT
-	log_cmd "egrep 'ERROR|WARNING' $base_dir/sysmgmt/messages | egrep 'goferd:' | tail -100"
+	log_cmd "egrep 'ERROR|WARNING' $base_dir/var/log/messages | egrep 'goferd:' | tail -100"
 	log "---"
 	log
 
@@ -6320,7 +6349,7 @@ fi
 
 
 if [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$EARLY_SATELLITE" == "TRUE" ]; then
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep elasticsearch`" ] && [ ! "`egrep -i 'elasticsearch' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -e "$base_dir/etc/elasticsearch" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep elasticsearch`" ] && [ ! "`egrep -i 'elasticsearch' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -e "$base_dir/etc/elasticsearch" ]; then
 
 		log "elasticsearch not found"
 		log
@@ -6340,7 +6369,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6359,7 +6388,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log "// elasticsearch log errors"
 		#log "from katello-installer logs"
 		log "---"
-		log_cmd "egrep -h elasticsearch $base_dir/sysmgmt/{katello-installer.log,satellite.log,capsule.log} | egrep -i 'fail|error' | tail -50"
+		log_cmd "egrep -h elasticsearch $base_foreman/var/log/foreman-installer/{satellite*,capsule*} $base_dir/var/log/katello-installer/katello-installer* | egrep -i 'fail|error' | tail -50"
 		log "---"
 		log
 
@@ -6369,7 +6398,7 @@ fi
 
 
 if [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$EARLY_SATELLITE" == "TRUE" ]; then
-	if [ ! "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep gutterball`" ] && [ ! "`egrep -i 'gutterball' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -e "$base_dir/etc/gutterball" ]; then
+	if [ ! "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep gutterball`" ] && [ ! "`egrep -i 'gutterball' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ] && [ ! -e "$base_dir/etc/gutterball" ]; then
 
 		log "gutterball not found"
 		log
@@ -6389,7 +6418,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 		log
 		if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-			log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+			log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		else
 			log
 			log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6414,7 +6443,7 @@ if [ "$SATELLITE_INSTALLED" == "TRUE" ] && [ "$EARLY_SATELLITE" == "TRUE" ]; the
 		log "// gutterball log errors"
 		#log "from katello-installer logs"
 		log "---"
-		log_cmd "egrep -h gutterball $base_dir/sysmgmt/{katello-installer.log,satellite.log,capsule.log} | egrep -i 'fail|error' | tail -50"
+		log_cmd "egrep -h gutterball $base_foreman/var/log/foreman-installer/{satellite*,capsule*} $base_dir/var/log/katello-installer/katello-installer* | egrep -i 'fail|error' | tail -50"
 		log "---"
 		log
 
@@ -6423,7 +6452,7 @@ fi
 
 
 
-if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep puppet`" ] || [ "`egrep puppet $base_dir/chkconfig $base_dir/sos_commands/rpm/sh_-c_rpm_--nodigest_-qa_--qf_NAME_-_VERSION_-_RELEASE_._ARCH_INSTALLTIME_date_awk_-F_printf_-59s_s_n_1_2_sort_-V $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] || [ "$(find $base_dir/{etc,var,usr} 2>/dev/null | egrep puppet | egrep -v 'selinux|foreman-installer|ansible|ruby|share\/doc|yumdb|redis|katello|plugins')" ]; then
+if [ "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep puppet`" ] || [ "`egrep puppet $base_dir/chkconfig $base_dir/sos_commands/rpm/sh_-c_rpm_--nodigest_-qa_--qf_NAME_-_VERSION_-_RELEASE_._ARCH_INSTALLTIME_date_awk_-F_printf_-59s_s_n_1_2_sort_-V $base_dir/sos_commands/process/ps_auxwww 2>/dev/null | head -1`" ] || [ "$(find $base_dir/{etc,var,usr} 2>/dev/null | egrep puppet | egrep -v 'selinux|foreman-installer|ansible|ruby|share\/doc|yumdb|redis|katello|plugins')" ]; then
 
 	export GREP_COLORS='ms=01;32'
 	log_cmd "echo '## puppet (puppetserver deprecated in 6.10, disabled in 6.11)' | grep --color=always \#"
@@ -6460,10 +6489,10 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
 	log_cmd "egrep -h $SERVICE_NAME $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|\-init|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 
 		SERVICE_NAME='puppetserver'
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 30 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 30 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6613,28 +6642,28 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
 
 	log "// puppetserver errors"
 	log "egrep 'ERROR|Fail' /var/log/puppetlabs/puppetserver/puppetserver.log /var/log/puppet/puppetserver/puppetserver.log /var/log/puppet/masterhttp.log 2>/dev/null"
-	log "egrep Puppet /var/log/foreman-proxy/proxy.log /sysmgmt/production.log 2>/dev/null"
+	log "egrep Puppet /var/log/foreman-proxy/proxy.log /var/log/foreman/production* 2>/dev/null"
 	log "---"
 	log_cmd "egrep 'ERROR|Fail' $base_dir/var/log/puppetlabs/puppetserver/puppetserver.log $base_dir/var/log/puppet/puppetserver/puppetserver.log $base_dir/var/log/puppet/masterhttp.log 2>/dev/null | tail -50"
 	log
-	log_cmd "egrep Puppet $base_dir/var/log/foreman-proxy/proxy.log $base_dir/sysmgmt/production.log 2>/dev/null | tail -50"
+	log_cmd "egrep Puppet $base_dir/var/log/foreman-proxy/proxy.log $base_dir/var/log/foreman/production* 2>/dev/null | tail -50"
 	log "---"
 	log
 
 	log "// error: Setting puppetrun has no definition"
 	log "count occurrences in /var/log/messages and /var/log/foreman/production.log"
 	log "---"
-	log_cmd "egrep -ir 'Setting puppetrun has no definition' $base_dir/sysmgmt/messages $base_dir/sysmgmt/production.log | wc -l"
+	log_cmd "egrep -ir 'Setting puppetrun has no definition' $base_dir/var/log/messages $base_dir/var/log/foreman/production* | wc -l"
 	log "---"
 	log "count occurrences in the journal"
-	log_cmd "egrep -ir 'Setting puppetrun has no definition' $base_dir/sysmgmt/journal.log | wc -l"
+	log_cmd "egrep -ir 'Setting puppetrun has no definition' $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot | wc -l"
 	log "---"
 	log
 
 	log "// foreman puppetserver mentions"
 	log "egrep 'puppetserver|puppetmaster' /var/log/foreman-maintain/foreman-maintain.log 2>/dev/null | tail"
 	log "---"
-	log_cmd "egrep 'puppetserver|puppetmaster' $base_dir/sysmgmt/foreman-maintain.log 2>/dev/null | tail"
+	log_cmd "egrep 'puppetserver|puppetmaster' $base_dir/var/log/foreman-maintain/foreman-maintain* 2>/dev/null | tail"
 	log "---"
 	log
 
@@ -6657,7 +6686,7 @@ fi
 
 
 
-if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep 'osbuild|lorax'`" ] || [ "`egrep -i 'osbuild|lorax' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+if [ "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep 'osbuild|lorax'`" ] || [ "`egrep -i 'osbuild|lorax' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 	log_tee "## osbuild"
 	log
@@ -6690,7 +6719,7 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
 		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		SERVICE_NAME='lorax'
-		log_cmd "egrep -v '\|-' $base_dir/sysmgmt/services.txt | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* $SERVICE_NAME\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
 		log
 		log_cmd "egrep $SERVICE_NAME $base_dir/ps"
@@ -6715,16 +6744,16 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
 	log
 
 	log "// messages log"
-	log "egrep osbuild /sysmgmt/messages"
+	log "egrep osbuild /var/log/messages"
 	log "---"
-	log_cmd "egrep osbuild $base_dir/sysmgmt/messages | tail -50"
+	log_cmd "egrep osbuild $base_dir/var/log/messages | tail -50"
 	log "---"
 	log
 
 fi
 
 
-if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep 'cloud-init'`" ] || [ "`egrep -i 'cloud-init' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
+if [ "`egrep '^\*' $base_dir/sos_commands/systemd/systemctl_status_--all $base_dir/sos_commands/foreman/foreman-maintain_service_status | egrep 'cloud-init'`" ] || [ "`egrep -i 'cloud-init' $base_dir/installed-rpms $base_dir/ps 2>/dev/null | head -1`" ]; then
 
 	log_tee "## cloud-init"
 	log
@@ -6739,7 +6768,7 @@ if [ "`egrep '^\*' $base_dir/sysmgmt/services.txt $base_dir/sos_commands/foreman
 	log_cmd "egrep -h 'cloud-init' $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/chkconfig | egrep -v '\@|socket' | egrep --color=always '^|5:off'"
 	log
 	if [ -e $base_dir/sos_commands/systemd/systemctl_list-unit-files ]; then
-		log_cmd "egrep -h 'cloud-init' $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/sysmgmt/services.txt | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
+		log_cmd "egrep -h 'cloud-init' $base_dir/sos_commands/systemd/systemctl_list-unit-files $base_dir/sos_commands/systemd/systemctl_status_--all | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 		log
 		log_cmd "egrep -v '\|-' $base_dir/sos_commands/systemd/systemctl_status_--all | egrep \"^\* cloud-init\" -A 20 | sed -n \"/^\* $SERVICE_NAME/,/^\*/p\" | sed '$ d' | sed s'/^\*/\n\*/'g | egrep --color=always '^|failed|inactive|activating|deactivating|masked|plugin:demo\, DISABLED'"
 	else
@@ -6796,7 +6825,7 @@ log
 log "// errors in messages file (uniq, no goferd)"
 log "grep messages files for errors"
 log "---"
-egrep ERROR $base_dir/sysmgmt/messages | egrep -v 'goferd:' | egrep "`date +'%Y' --date='-2 months'`|`date +'%Y'`" | uniq -f 3 | tail -300 | cut -c 10240 | sed 's/^[ \t]*//;s/[ \t]*$//' | uniq >> $FOREMAN_REPORT
+egrep ERROR $base_dir/var/log/messages | egrep -v 'goferd:' | egrep "`date +'%Y' --date='-2 months'`|`date +'%Y'`" | uniq -f 3 | tail -300 | cut -c 10240 | sed 's/^[ \t]*//;s/[ \t]*$//' | uniq >> $FOREMAN_REPORT
 log "---"
 log
 
@@ -6806,7 +6835,7 @@ log
 log "// errors in journalctl output (uniq, no goferd)"
 log "grep messages files for errors"
 log "---"
-egrep ERROR $base_dir/sysmgmt/journal.log | egrep -v 'goferd:' | egrep "`date +'%Y' --date='-2 months'`|`date +'%Y'`" | uniq -f 3 | tail -300 | cut -c 10240 | sed 's/^[ \t]*//;s/[ \t]*$//' | uniq >> $FOREMAN_REPORT
+egrep ERROR $base_dirsos_commands/logs/journalctl_--no-pager_--catalog_--boot | egrep -v 'goferd:' | egrep "`date +'%Y' --date='-2 months'`|`date +'%Y'`" | uniq -f 3 | tail -300 | cut -c 10240 | sed 's/^[ \t]*//;s/[ \t]*$//' | uniq >> $FOREMAN_REPORT
 log "---"
 log
 
@@ -6957,6 +6986,6 @@ if [ -e "$base_dir/sos_commands/abrt/abrt-cli_list" ]; then
     ln -s "$base_dir/sos_commands/abrt/abrt-cli_list" abrt-cli_list
 fi
 
-if [ "`egrep -i selinux $base_dir/sysmgmt/messages | egrep confidence`" ]; then
-	egrep -i selinux $base_dir/sysmgmt/messages | egrep confidence | sed s'/#012/\n/'g &> setroubleshoot_messages.txt
+if [ "`egrep -i selinux $base_dir/var/log/messages | egrep confidence`" ]; then
+	egrep -i selinux $base_dir/var/log/messages | egrep confidence | sed s'/#012/\n/'g &> setroubleshoot_messages.txt
 fi
